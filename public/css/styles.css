@@ -65,6 +65,11 @@ a { color: inherit; }
   display: flex; align-items: center; gap: 14px;
   font-family: 'Fraunces', serif; font-weight: 600; font-size: 20px; letter-spacing: 0.02em;
 }
+.brand-logo {
+  height: 40px;
+  width: auto;
+  display: block;
+}
 .tagline {
   font-family: 'IBM Plex Mono', monospace;
   font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;

@@ -8,6 +8,41 @@
   let cachedConfig = null;
   let cachedBanks = null;
 
+  const TOTAL_SECTIONS = 6;
+  const SECTION_TITLES = {
+    1: 'Personal details',
+    2: 'About you',
+    3: 'Employment & income',
+    4: 'Loan details',
+    5: 'Banking details for payout',
+    6: 'Review & declarations',
+  };
+
+  const MARITAL_LABELS = {
+    single: 'Single',
+    married_in_community: 'Married in community of property',
+    married_out_of_community: 'Married out of community of property',
+    divorced_widowed: 'Divorced / widowed',
+  };
+  const RESIDENTIAL_LABELS = {
+    own_bonded: 'Own home (bond)',
+    own_paid_off: 'Own home (paid off)',
+    renting: 'Renting',
+    living_with_family: 'Living with family',
+  };
+  const EMPLOYMENT_LABELS = {
+    formal_permanent: 'Permanent employee',
+    formal_contract: 'Contract employee',
+    self_employed: 'Self-employed',
+    informal: 'Informal / piece work',
+    unemployed: 'Unemployed',
+  };
+
+  function fmtR(n) {
+    const num = Number(n) || 0;
+    return `R${num.toLocaleString('en-ZA')}`;
+  }
+
   async function getConfig() {
     if (cachedConfig) return cachedConfig;
     try {
@@ -33,10 +68,10 @@
   async function botSayBankDropdown() {
     const banks = await getBanks();
     if (!banks.length) {
-      await botSay('Which bank?');
+      await botSay('Which bank is the account with?');
       return;
     }
-    await botSay('Which bank?', banks.map((b) => ({ label: b.name, value: b.name })));
+    await botSay('Which bank is the account with?', banks.map((b) => ({ label: b.name, value: b.name })));
   }
 
   function addBubble(text, who = 'bot') {
@@ -115,6 +150,15 @@
     el.textContent = text;
     chatBody.appendChild(el);
     chatBody.scrollTop = chatBody.scrollHeight;
+  }
+
+  // A short, muted divider announcing the start of each section — the
+  // single biggest thing missing compared to a real bank's loan
+  // application: knowing roughly how much is left and what it's for,
+  // rather than an undifferentiated string of ~25 questions in a row.
+  async function announceSection(num, extra) {
+    await botDelay(250);
+    addSystem(`SECTION ${num} OF ${TOTAL_SECTIONS} — ${SECTION_TITLES[num].toUpperCase()}${extra ? ` · ${extra}` : ''}`);
   }
 
   function setQuickReplies(options) {
@@ -209,8 +253,11 @@
 
   async function start() {
     await botSay(
-      "Welcome to Khula Financial Services 🌱 Grow. Thrive. Rise.\n\nI can get you a loan decision in under 2 minutes — the same way this would work on WhatsApp. What's your full name?"
+      "Welcome to Khula Financial Services 🌱 Grow. Thrive. Rise.\n\n" +
+      "I'll take you through your application in 6 short sections — personal details, your situation, employment, the loan itself, your banking details, and a final review before you submit. It usually takes about 5 minutes.\n\n" +
+      "Let's start with your full name, as it appears on your ID."
     );
+    await announceSection(1);
     state.step = 'ask_name';
   }
 
@@ -293,12 +340,12 @@
 
       case 'ask_id':
         if (!/^\d{13}$/.test(text.replace(/\s/g, ''))) {
-          await botSay("That doesn't look like a valid 13-digit ID number. Please try again.");
+          await botSay("That doesn't look like a valid 13-digit ID number. Please check and try again.");
           return;
         }
         state.data.idNumber = text.replace(/\s/g, '');
         state.step = 'ask_phone';
-        await botSay('And your WhatsApp/cell number, so we can send your decision and agreement?');
+        await botSay('And the WhatsApp/cell number we should use to send your decision and agreement?');
         break;
 
       case 'ask_phone': {
@@ -365,7 +412,7 @@
           }
           state.phoneVerificationToken = data.verificationToken;
           state.step = 'ask_consent';
-          await botSay("Number verified ✓\n\nDo you consent to Khula processing your personal information under POPIA to assess this application?", [
+          await botSay("Number verified ✓\n\nBefore we go any further: do you consent to Khula processing your personal information under POPIA, to assess this application?", [
             { label: 'Yes, I consent', value: 'yes' },
             { label: 'No', value: 'no' },
           ]);
@@ -377,12 +424,13 @@
 
       case 'ask_consent':
         if (!/^y(es)?$/i.test(text)) {
-          await botSay("No problem — we need consent to proceed. Reply 'yes' whenever you're ready.", [{ label: 'Yes, I consent', value: 'yes' }]);
+          await botSay("We need your consent to process your information before we can continue — we can't legally assess an application without it. Reply 'yes' whenever you're ready.", [{ label: 'Yes, I consent', value: 'yes' }]);
           return;
         }
         state.data.popiaConsent = true;
         state.step = 'ask_marital_status';
-        await botSay('Marital status?', [
+        await announceSection(2);
+        await botSay('What is your marital status?', [
           { label: 'Single', value: 'single' },
           { label: 'Married in community of property', value: 'married_in_community' },
           { label: 'Married out of community of property', value: 'married_out_of_community' },
@@ -404,7 +452,7 @@
       case 'ask_residential_status':
         state.data.residentialStatus = text;
         state.step = 'ask_debt_review';
-        await botSay('Are you currently under debt review?', [
+        await botSay('One important question: are you currently under debt review?', [
           { label: 'No', value: 'no' },
           { label: 'Yes', value: 'yes' },
         ]);
@@ -413,114 +461,161 @@
       case 'ask_debt_review':
         state.data.underDebtReview = /^y(es)?$/i.test(text);
         if (state.data.underDebtReview) {
-          await botSay("We're not able to proceed with an application while you're under debt review — this is a legal requirement, not a Khula policy choice. Once your debt review ends, we'd be glad to help.");
+          await botSay("We're not able to proceed with an application while you're under debt review — this is a legal requirement, not a Khula policy choice. Once your debt review has ended, we'd be glad to help.");
           state.step = 'done';
           return;
         }
-        state.step = 'ask_declarations';
-        await botSay(
-          "A few more things to confirm before we continue — please review and accept all of these:\n\n" +
-          "✓ I consent to a credit bureau check being run on my profile\n" +
-          "✓ All information I provide is true, accurate, and complete\n" +
-          "✓ I have not withheld anything that could affect this decision\n" +
-          "✓ I authorise Khula to verify the information I provide\n" +
-          "✓ I understand this does not guarantee approval",
-          [{ label: 'I accept all of the above', value: 'accept' }]
-        );
-        break;
-
-      case 'ask_declarations':
-        if (!/^accept$/i.test(text) && !/^yes$/i.test(text)) {
-          await botSay("We need your agreement to continue.", [{ label: 'I accept all of the above', value: 'accept' }]);
-          return;
-        }
-        state.data.creditBureauConsent = true;
-        state.data.declarationsAccepted = true;
         state.step = 'ask_employment';
+        await announceSection(3);
         await botSay('What best describes your employment?', [
           { label: 'Permanent employee', value: 'formal_permanent' },
           { label: 'Contract employee', value: 'formal_contract' },
           { label: 'Self-employed', value: 'self_employed' },
           { label: 'Informal / piece work', value: 'informal' },
+          { label: 'Unemployed', value: 'unemployed' },
         ]);
         break;
 
       case 'ask_employment':
         state.data.employmentType = text;
-        state.step = 'ask_employer_details';
-        await botSay("Employer or business name, and their phone number? One message like: ABC Traders, 0115551234\n\n(Reply 'skip' if self-employed or informal with no fixed employer)");
+        state.step = 'ask_employer_name';
+        await botSay("What's your employer or business name? (Reply 'skip' if you're self-employed or do informal work with no fixed employer.)");
         break;
 
-      case 'ask_employer_details': {
+      case 'ask_employer_name':
         if (/^skip$/i.test(text.trim())) {
           state.data.employerName = null;
           state.data.employerPhone = null;
+          state.step = 'ask_months_employed';
+          await botSay('How many months have you been in your current job or business?');
         } else {
-          const parts = text.split(',').map((p) => p.trim());
-          state.data.employerName = parts[0] || null;
-          state.data.employerPhone = parts[1] || null;
+          state.data.employerName = text.trim();
+          state.step = 'ask_employer_phone';
+          await botSay("And their phone number? (Reply 'skip' if you don't have one.)");
         }
-        state.step = 'ask_months';
-        await botSay("How many months have you been in your current job or business, and what day of the month do you get paid? One message like: 18 months, 25th\n\n(If paid on the last working day, just say 'last')");
+        break;
+
+      case 'ask_employer_phone':
+        state.data.employerPhone = /^skip$/i.test(text.trim()) ? null : text.trim();
+        state.step = 'ask_months_employed';
+        await botSay('How many months have you been in your current job or business?');
+        break;
+
+      case 'ask_months_employed': {
+        const monthsMatch = text.match(/\d+/);
+        if (!monthsMatch) { await botSay("Please reply with just the number of months, e.g. 18"); return; }
+        state.data.monthsEmployed = parseInt(monthsMatch[0], 10);
+        state.step = 'ask_salary_date';
+        await botSay("What day of the month do you usually get paid? (e.g. 25, or reply 'last' if it's the last working day of the month)");
         break;
       }
 
-      case 'ask_months': {
-        const monthsMatch = text.match(/\d+/);
-        if (!monthsMatch) { await botSay("Please include how many months, e.g. '18 months, 25th'"); return; }
-        state.data.monthsEmployed = parseInt(monthsMatch[0], 10);
-        state.data.salaryPaymentDate = (text.split(',')[1] || text).trim();
+      case 'ask_salary_date':
+        state.data.salaryPaymentDate = text.trim();
         state.step = 'ask_income';
-        await botSay("What's your average NET monthly income (after tax), in Rand? e.g. 8500");
+        await botSay("What's your average NET monthly income, after tax, in Rand? For example: 8500");
         break;
-      }
 
       case 'ask_income': {
         const income = Number(text.replace(/[^\d.]/g, ''));
-        if (!income) { await botSay('Please send just the number, e.g. 8500'); return; }
+        if (!income) { await botSay('Please reply with just the number, e.g. 8500'); return; }
         state.data.netMonthlyIncome = income;
         state.step = 'ask_commission';
-        await botSay("Any regular commission or overtime (average over the last 3 months)? Reply with the Rand amount, or '0' if none.");
+        await botSay("Do you earn any regular commission or overtime? If so, reply with the average monthly Rand amount over the last 3 months — otherwise reply 0.");
         break;
       }
 
       case 'ask_commission': {
         const amount = Number(text.replace(/[^\d.]/g, ''));
-        if (isNaN(amount)) { await botSay("Please reply with a number, or '0' if none."); return; }
+        if (isNaN(amount)) { await botSay("Please reply with a number, or 0 if none."); return; }
         state.data.averageCommission3mo = amount;
         state.data.averageOvertime3mo = 0;
         state.step = 'ask_expenses';
-        await botSay('And your average monthly living expenses (rent, food, transport — not including other debt)?');
+        await botSay('What are your average monthly living expenses — rent, food, transport and similar? (Not including other loan repayments, which we\'ll ask about next.)');
         break;
       }
 
       case 'ask_expenses': {
         const expenses = Number(text.replace(/[^\d.]/g, ''));
-        if (isNaN(expenses)) { await botSay('Please send just the number, e.g. 4200'); return; }
+        if (isNaN(expenses)) { await botSay('Please reply with just the number, e.g. 4200'); return; }
         state.data.monthlyExpenses = expenses;
-        state.step = 'ask_debt';
-        await botSay("Any other loans or accounts (store cards, other lenders)? List each on its own line like:\nCapfin, personal loan, 5000, 800\n\n(Provider, type, balance owed, monthly instalment)", [{ label: "I don't have any", value: 'none' }]);
+        state.data.existingDebts = [];
+        state.step = 'ask_debt_has_any';
+        await botSay('Do you currently have any other loans or accounts you pay monthly — a personal loan, store card, vehicle finance, and so on?', [
+          { label: 'No, none', value: 'none' },
+          { label: 'Yes, add one', value: 'yes' },
+        ]);
         break;
       }
 
-      case 'ask_debt': {
-        if (/^none$/i.test(text.trim())) {
-          state.data.existingDebts = [];
-        } else {
-          state.data.existingDebts = text.split('\n').map((line) => {
-            const parts = line.split(',').map((p) => p.trim());
-            return { provider: parts[0] || '', type: parts[1] || '', balance: Number(parts[2]) || 0, instalment: Number(parts[3]) || 0 };
-          }).filter((d) => d.provider);
+      case 'ask_debt_has_any':
+        if (/^none$/i.test(text.trim()) || /^no$/i.test(text.trim())) {
+          await proceedToLoanDetails();
+          return;
         }
-        state.step = 'ask_amount';
-        const config = await getConfig();
-        await botSay(`How much would you like to borrow? (Between R${config.minLoanAmount} and R${config.maxLoanAmount})`);
+        state._debtDraft = {};
+        state.step = 'ask_debt_provider';
+        await botSay('Who is it with? (e.g. Capfin, a store card, a family loan)');
+        break;
+
+      case 'ask_debt_provider':
+        state._debtDraft.provider = text.trim();
+        state.step = 'ask_debt_type';
+        await botSay('What kind of debt is this?', [
+          { label: 'Personal loan', value: 'Personal loan' },
+          { label: 'Store or credit card', value: 'Store/credit card' },
+          { label: 'Vehicle finance', value: 'Vehicle finance' },
+          { label: 'Other', value: 'Other' },
+        ]);
+        break;
+
+      case 'ask_debt_type':
+        state._debtDraft.type = text.trim();
+        state.step = 'ask_debt_balance';
+        await botSay('Roughly how much do you still owe on it, in Rand?');
+        break;
+
+      case 'ask_debt_balance': {
+        const balance = Number(text.replace(/[^\d.]/g, ''));
+        if (isNaN(balance)) { await botSay('Please reply with just the number, e.g. 5000'); return; }
+        state._debtDraft.balance = balance;
+        state.step = 'ask_debt_instalment';
+        await botSay("And what's the monthly instalment on it?");
         break;
       }
+
+      case 'ask_debt_instalment': {
+        const instalment = Number(text.replace(/[^\d.]/g, ''));
+        if (isNaN(instalment)) { await botSay('Please reply with just the number, e.g. 800'); return; }
+        state._debtDraft.instalment = instalment;
+        state.data.existingDebts.push(state._debtDraft);
+        state._debtDraft = null;
+        state.step = 'ask_debt_another';
+        await botSay(`Got it — added. Any other accounts to add? (${state.data.existingDebts.length} added so far)`, [
+          { label: 'Yes, add another', value: 'yes' },
+          { label: "No, that's all", value: 'no' },
+        ]);
+        break;
+      }
+
+      case 'ask_debt_another':
+        if (/^y(es)?$/i.test(text)) {
+          state._debtDraft = {};
+          state.step = 'ask_debt_provider';
+          await botSay('Who is it with?');
+        } else {
+          await proceedToLoanDetails();
+        }
+        break;
 
       case 'ask_amount': {
         const amount = Number(text.replace(/[^\d.]/g, ''));
-        if (!amount) { await botSay('Please send just the number, e.g. 800'); return; }
+        if (!amount) { await botSay('Please reply with just the number, e.g. 800'); return; }
+        const config = await getConfig();
+        if (amount < config.minLoanAmount || amount > config.maxLoanAmount) {
+          await botSay(`We can currently offer between ${fmtR(config.minLoanAmount)} and ${fmtR(config.maxLoanAmount)}. Please choose an amount in that range.`);
+          return;
+        }
         // Salary advance — always due at month-end, no term to choose.
         state.data.requestedAmount = amount;
         state.data.termMonths = 1;
@@ -532,7 +627,8 @@
       case 'ask_purpose':
         state.data.loanPurpose = text;
         state.step = 'ask_bank_holder';
-        await botSay("Almost done — I need your payout bank details. This account must be in your own name, so we can pay your loan directly to you.\n\nWhat's the account holder's full name?");
+        await announceSection(5);
+        await botSay("This account must be in your own name, so we can pay your loan directly to you. What's the account holder's full name?");
         break;
 
       case 'ask_bank_holder':
@@ -548,33 +644,48 @@
         if (matched && matched.branchCode) {
           state.data.branchCode = matched.branchCode;
           state.step = 'ask_account_number';
-          await botSay(`${matched.name} — branch code ${matched.branchCode} filled in automatically. Account number?`);
+          await botSay(`${matched.name} — branch code ${matched.branchCode} filled in automatically. What's the account number?`);
         } else {
           state.step = 'ask_account_number';
-          await botSay('Account number?');
+          await botSay('What\'s the account number?');
         }
         break;
       }
 
       case 'ask_account_number': {
         const acc = text.replace(/\s/g, '');
-        if (!/^\d{6,17}$/.test(acc)) { await botSay("That doesn't look like a valid account number. Please try again."); return; }
+        if (!/^\d{6,17}$/.test(acc)) { await botSay("That doesn't look like a valid account number. Please check and try again."); return; }
         state.data.accountNumber = acc;
         if (state.data.branchCode) {
-          // Already auto-filled — skip straight to submitting.
-          state.step = 'submitting';
-          await submitApplication();
+          // Already auto-filled — skip straight to the review screen.
+          await showReview();
         } else {
           state.step = 'ask_branch_code';
-          await botSay('Branch code? (or reply "skip" if you don\'t have it handy)');
+          await botSay('What\'s the branch code? (Reply \'skip\' if you don\'t have it handy.)');
         }
         break;
       }
 
       case 'ask_branch_code':
         state.data.branchCode = /^skip$/i.test(text.trim()) ? null : text.replace(/\s/g, '');
-        state.step = 'submitting';
-        await submitApplication();
+        await showReview();
+        break;
+
+      case 'ask_review':
+        if (/^(confirm|submit|yes)$/i.test(text.trim())) {
+          state.data.creditBureauConsent = true;
+          state.data.declarationsAccepted = true;
+          state.step = 'submitting';
+          await submitApplication();
+        } else if (/^(restart|start over)$/i.test(text.trim())) {
+          clearProgress();
+          location.reload();
+        } else {
+          await botSay("Please confirm the details above are correct, or start over if something needs to change.", [
+            { label: 'Confirm & submit', value: 'confirm' },
+            { label: 'Start over', value: 'restart' },
+          ]);
+        }
         break;
 
       case 'awaiting_signature':
@@ -596,6 +707,69 @@
       default:
         await botSay("This application has been completed. Refresh this page to start a new one.");
     }
+  }
+
+  async function proceedToLoanDetails() {
+    state.step = 'ask_amount';
+    const config = await getConfig();
+    await announceSection(4);
+    await botSay(`How much would you like to borrow? (Between ${fmtR(config.minLoanAmount)} and ${fmtR(config.maxLoanAmount)})`);
+  }
+
+  // The review screen: everything the applicant has entered, in one place,
+  // with the consent declarations attached right at the end — exactly
+  // where they belong in a normal bank application (next to the final
+  // "submit", not buried in the middle of an unrelated section). This is
+  // the one chance to catch a typo'd ID number or the wrong bank account
+  // before it's actually submitted.
+  async function showReview() {
+    state.step = 'ask_review';
+    await announceSection(6);
+    const d = state.data;
+    const debtsLine = (d.existingDebts && d.existingDebts.length)
+      ? d.existingDebts.map((x) => `  • ${x.provider} (${x.type}) — owes ${fmtR(x.balance)}, ${fmtR(x.instalment)}/month`).join('\n')
+      : '  • None';
+
+    const summary =
+      `Please check everything below before you submit:\n\n` +
+      `PERSONAL\n` +
+      `  Name: ${d.fullName}\n` +
+      `  ID number: ${d.idNumber}\n` +
+      `  Phone: ${d.phoneNumber}\n` +
+      `  Marital status: ${MARITAL_LABELS[d.maritalStatus] || d.maritalStatus}\n` +
+      `  Living situation: ${RESIDENTIAL_LABELS[d.residentialStatus] || d.residentialStatus}\n\n` +
+      `EMPLOYMENT & INCOME\n` +
+      `  Employment: ${EMPLOYMENT_LABELS[d.employmentType] || d.employmentType}\n` +
+      `  Employer: ${d.employerName || 'Not provided'}\n` +
+      `  Months employed: ${d.monthsEmployed}\n` +
+      `  Pay day: ${d.salaryPaymentDate}\n` +
+      `  Net monthly income: ${fmtR(d.netMonthlyIncome)}\n` +
+      `  Commission/overtime (avg): ${fmtR(d.averageCommission3mo)}\n` +
+      `  Monthly expenses: ${fmtR(d.monthlyExpenses)}\n` +
+      `  Other accounts:\n${debtsLine}\n\n` +
+      `LOAN\n` +
+      `  Amount requested: ${fmtR(d.requestedAmount)}\n` +
+      `  Purpose: ${d.loanPurpose}\n\n` +
+      `BANKING\n` +
+      `  Account holder: ${d.bankAccountHolder}\n` +
+      `  Bank: ${d.bankName}\n` +
+      `  Account number: ${d.accountNumber}\n` +
+      `  Branch code: ${d.branchCode || 'Not provided'}`;
+
+    await botSay(summary);
+
+    await botSay(
+      "By submitting, you also confirm:\n\n" +
+      "✓ You consent to a credit bureau check being run on your profile\n" +
+      "✓ All information you've provided is true, accurate, and complete\n" +
+      "✓ You haven't withheld anything that could affect this decision\n" +
+      "✓ You authorise Khula to verify the information you've provided\n" +
+      "✓ You understand this does not guarantee approval",
+      [
+        { label: 'Confirm & submit', value: 'confirm' },
+        { label: 'Start over', value: 'restart' },
+      ]
+    );
   }
 
   async function promptWhatsAppFirst() {
@@ -690,7 +864,7 @@
       });
       const data = await res.json();
       if (!res.ok) {
-        await botSay(`⚠️ ${data.error || 'Something went wrong.'}`);
+        await botSay(`⚠️ ${data.error || 'Something went wrong. Please try again, or start over if the problem continues.'}`);
         state.step = 'done';
         return;
       }
@@ -701,12 +875,12 @@
         state.step = 'pending_kyc';
         addPdfLink(`/api/applications/${data.reference}/pre-agreement.pdf`, 'View pre-agreement statement (PDF)');
         addLinkButton(`/upload.html?ref=${data.reference}`, '📄 Upload your documents');
-        await botSay("Once you've uploaded your documents, our team reviews them (usually within 1 business day). Come back here and reply 'status' any time to check.", [{ label: 'Check status', value: 'status' }]);
+        await botSay("Once you've uploaded your documents, our team reviews them — usually within 1 business day. Come back here any time and reply 'status' to check.", [{ label: 'Check status', value: 'status' }]);
       } else {
         state.step = 'done';
       }
     } catch (err) {
-      await botSay('⚠️ Could not reach the Khula server. Please make sure the backend is running.');
+      await botSay('⚠️ Could not reach the Khula server. Please make sure you have a connection and try again.');
       state.step = 'done';
     }
   }

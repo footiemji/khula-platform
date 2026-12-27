@@ -35,9 +35,13 @@ function minimumDeemedExpense(netMonthlyIncome) {
 
 function assessAffordability({ netMonthlyIncome, monthlyExpenses, existingDebtInstalments, requestedAmount, termMonths, isFirstLoan = true }) {
   const errors = [];
-  if (!netMonthlyIncome || netMonthlyIncome <= 0) errors.push('Net monthly income is required.');
-  if (netMonthlyIncome && netMonthlyIncome < MIN_NET_MONTHLY_INCOME) {
-    errors.push(`Net monthly income must be at least R${MIN_NET_MONTHLY_INCOME.toLocaleString('en-ZA')}.`);
+  // A missing/zero income (e.g. an unemployed applicant) and a declared
+  // income below the floor are the same real-world outcome — neither
+  // affords this product — so they get one plain decline message rather
+  // than a generic "field is required" error that reads like a data-entry
+  // mistake rather than the policy decision it actually is.
+  if (!netMonthlyIncome || netMonthlyIncome < MIN_NET_MONTHLY_INCOME) {
+    errors.push(`This product requires a net monthly income of at least R${MIN_NET_MONTHLY_INCOME.toLocaleString('en-ZA')} — this application doesn't currently meet that minimum.`);
   }
   if (monthlyExpenses == null || monthlyExpenses < 0) errors.push('Monthly expenses are required.');
   if (!requestedAmount || requestedAmount < MIN_LOAN_AMOUNT || requestedAmount > MAX_LOAN_AMOUNT) {

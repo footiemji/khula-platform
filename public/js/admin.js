@@ -45,9 +45,28 @@
 
   function fmtCurrency(n) { return `R${Number(n || 0).toLocaleString('en-ZA')}`; }
 
+  // A failed /api/admin/stats or /api/admin/applications call (most likely
+  // cause: the database is unreachable — see whatsapp-status's
+  // databaseReachable check, which surfaces this same failure with a
+  // specific reason) used to render as silent "undefined" stat cards and a
+  // blank table, with no indication anything was wrong. This banner makes
+  // that failure visible and names the likely cause instead.
+  function showDataError(context, message) {
+    const banner = document.getElementById('dataErrorBanner');
+    banner.style.display = 'block';
+    banner.innerHTML = `<div style="background:rgba(226,75,74,0.12); border:1px solid var(--danger); border-radius:10px; padding:12px 16px; font-size:13px;">⚠️ Could not load ${context}: <strong>${message}</strong>. This usually means the database is unreachable (check the WhatsApp/system status banner below, and the Postgres instance in Render) rather than a problem with this page.</div>`;
+  }
+  function clearDataError() {
+    const banner = document.getElementById('dataErrorBanner');
+    banner.style.display = 'none';
+    banner.innerHTML = '';
+  }
+
   async function loadStats() {
     const res = await authedFetch('/api/admin/stats');
     const s = await res.json();
+    if (!res.ok) { showDataError('stats', s.error || `HTTP ${res.status}`); return; }
+    clearDataError();
     const cards = [
       { label: 'Total applications', num: s.total },
       { label: 'Approved', num: s.approved },
@@ -64,6 +83,11 @@
     const status = statusFilter.value;
     const res = await authedFetch(`/api/admin/applications${status ? `?status=${encodeURIComponent(status)}` : ''}`);
     const apps = await res.json();
+    if (!res.ok || !Array.isArray(apps)) {
+      showDataError('applications', (apps && apps.error) || `HTTP ${res.status}`);
+      document.getElementById('appRows').innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--ink-soft);padding:24px;">Could not load applications — see the error above.</td></tr>';
+      return;
+    }
     const rows = apps.map((a) => `
       <tr>
         <td class="mono">${a.reference}</td>
@@ -80,11 +104,12 @@
           ` : ''}
           ${a.status === 'pending_kyc' ? `<button class="review-kyc" data-ref="${a.reference}">Review KYC</button>` : ''}
           ${a.status === 'active' && a.collections?.debicheckStatus === 'not_started' ? `<button class="review-kyc" data-ref="${a.reference}" data-debicheck="1">Start DebiCheck</button>` : ''}
+          ${a.status === 'active' && a.collections?.debicheckStatus === 'mandate_declined' ? `<button class="review-kyc" data-ref="${a.reference}" data-debicheck="1">Resend DebiCheck</button>` : ''}
           ${a.status === 'active' && a.collections?.debicheckStatus === 'mandate_sent' ? `
             <button class="row-actions-mandate-confirm" data-ref="${a.reference}" style="border:1px solid var(--forest);color:var(--forest);background:var(--white);border-radius:8px;padding:4px 8px;font-size:11px;cursor:pointer;">Confirm mandate</button>
             <button class="row-actions-mandate-decline" data-ref="${a.reference}" style="border:1px solid var(--danger);color:var(--danger);background:var(--white);border-radius:8px;padding:4px 8px;font-size:11px;cursor:pointer;">Decline</button>
           ` : ''}
-          ${a.status === 'active' && a.collections?.debicheckStatus && !['not_started', 'mandate_sent'].includes(a.collections.debicheckStatus) ? `<span style="font-size:11.5px;color:var(--ink-soft);">DebiCheck: ${a.collections.debicheckStatus.replace(/_/g, ' ')}${a.disbursement?.status === 'disbursed' ? ' · Disbursed' : ''}</span>` : ''}
+          ${a.status === 'active' && a.collections?.debicheckStatus && !['not_started', 'mandate_sent', 'mandate_declined'].includes(a.collections.debicheckStatus) ? `<span style="font-size:11.5px;color:var(--ink-soft);">DebiCheck: ${a.collections.debicheckStatus.replace(/_/g, ' ')}${a.disbursement?.status === 'disbursed' ? ' · Disbursed' : ''}</span>` : ''}
           ${['active', 'completed'].includes(a.status) && a.collections?.repaymentSchedule?.length ? `<button class="review-kyc" data-ref="${a.reference}" data-repayments="1">Repayments</button>` : ''}
           ${a.status === 'active' && (a.collections?.repaymentSchedule || []).some(i => i.status === 'overdue') ? `<button class="review-kyc" data-ref="${a.reference}" data-legal="1" style="border-color:var(--danger);color:var(--danger);">Legal</button>` : ''}
           <button class="review-kyc" data-ref="${a.reference}" data-notify="1">Notify</button>
@@ -165,7 +190,18 @@
       if (!s.phoneNumberIdSet) missing.push('WHATSAPP_PHONE_NUMBER_ID');
       if (!s.businessNumberSet) missing.push('WHATSAPP_BUSINESS_NUMBER');
 
-      if (missing.length > 0) {
+      // Checked first, and shown even over a missing-env-var banner,
+      // because a database outage breaks OTP delivery AND the dashboard's
+      // own stats/applications load at the same time — this is very
+      // likely the explanation if both look broken together, and it's a
+      // live fact rather than a guess.
+      if (!s.databaseReachable) {
+        banner.style.display = 'block';
+        banner.innerHTML = `<div style="background:rgba(226,75,74,0.12); border:1px solid var(--danger); border-radius:10px; padding:12px 16px; font-size:13px;">⚠️ <strong>The database is unreachable</strong>${s.databaseCheckError ? `: ${s.databaseCheckError}` : ''}. This is almost certainly why OTPs aren't sending (every code is recorded in the database before it's sent) and why the stats/applications above look wrong — not a WhatsApp configuration problem. Check the Postgres instance in Render (is it still running, not suspended or deleted?) and that <code>DATABASE_URL</code> on the web service still matches it.</div>`;
+      } else if (s.tokenValid === false) {
+        banner.style.display = 'block';
+        banner.innerHTML = `<div style="background:rgba(226,75,74,0.12); border:1px solid var(--danger); border-radius:10px; padding:12px 16px; font-size:13px;">⚠️ <strong>Your WhatsApp access token was rejected by Meta</strong>: ${s.tokenCheckError || 'unknown error'}. The env var is set, but Meta is no longer accepting it — this is why nothing is sending, OTPs included. Generate a fresh System User permanent token in Meta Business Manager and update <code>WHATSAPP_ACCESS_TOKEN</code> in Render.</div>`;
+      } else if (missing.length > 0) {
         banner.style.display = 'block';
         banner.innerHTML = `<div style="background:rgba(226,75,74,0.12); border:1px solid var(--danger); border-radius:10px; padding:12px 16px; font-size:13px;">⚠️ WhatsApp isn't fully configured — missing: <strong>${missing.join(', ')}</strong>. Nothing will send until these are set in Render.</div>`;
       } else if (!s.publicAppUrlConfigured) {
@@ -176,7 +212,7 @@
         banner.innerHTML = `<div style="background:rgba(200,155,42,0.12); border:1px solid var(--gold); border-radius:10px; padding:12px 16px; font-size:13px;">📋 OTPs are sending as <strong>plain text</strong> — this only delivers within 24 hours of the customer messaging in first. If your Authentication template is approved on Meta's side, set <code>WHATSAPP_OTP_TEMPLATE_NAME</code> (and <code>WHATSAPP_OTP_TEMPLATE_LANG</code> if not English) in Render to switch to reliable template delivery.</div>`;
       } else {
         banner.style.display = 'block';
-        banner.innerHTML = `<div style="background:rgba(44,95,45,0.12); border:1px solid var(--forest); border-radius:10px; padding:12px 16px; font-size:13px;">✓ WhatsApp fully configured — links point to <strong>${s.publicAppUrl}</strong>, OTPs sending via template <strong>${s.otpTemplateName}</strong> (${s.otpTemplateLang}).</div>`;
+        banner.innerHTML = `<div style="background:rgba(44,95,45,0.12); border:1px solid var(--forest); border-radius:10px; padding:12px 16px; font-size:13px;">✓ WhatsApp fully configured — token verified live with Meta, links point to <strong>${s.publicAppUrl}</strong>, OTPs sending via template <strong>${s.otpTemplateName}</strong> (${s.otpTemplateLang}).</div>`;
       }
     } catch {
       banner.style.display = 'none';
@@ -397,6 +433,26 @@
       };
       const note = document.getElementById('kycNote').value;
       const errorEl = document.getElementById('kycError');
+
+      // The backend only requires that a bureau check was RECORDED, not
+      // that it came back clean — that's deliberate, since the human
+      // reviewer is the actual decision-maker here, not the software. But
+      // the bureau box above only shows the adverse finding as a small ⚠
+      // in a wall of text, which is easy to click past without really
+      // registering. This stops the one-click "Verify" action from
+      // silently sailing past a bad finding — it still allows proceeding
+      // (that's a legitimate business call: identity/address/employment
+      // can all check out while a past judgment doesn't by itself make
+      // someone ineligible for a loan this small), but it makes the
+      // reviewer actively confirm they saw it first.
+      if (bureau.judgmentsOrDefaultsFound || bureau.creditRecordClean === false) {
+        const concerns = [];
+        if (bureau.judgmentsOrDefaultsFound) concerns.push('judgments/defaults were found');
+        if (bureau.creditRecordClean === false) concerns.push('the credit record was not marked clean');
+        const proceed = confirm(`Heads up: the recorded bureau check shows ${concerns.join(' and ')}. Verify KYC and unlock signing anyway?`);
+        if (!proceed) return;
+      }
+
       try {
         const res = await authedFetch(`/api/admin/applications/${app.reference}/kyc-decision`, {
           method: 'POST',

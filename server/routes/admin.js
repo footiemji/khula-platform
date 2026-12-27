@@ -271,7 +271,17 @@ router.post('/applications/:reference/debicheck', requireAdmin, asyncHandler(asy
   if (app.status !== 'active') {
     return res.status(400).json({ error: `DebiCheck mandates can only be initiated for active, signed loans (status: ${app.status}).` });
   }
-  if (app.collections?.debicheckStatus && app.collections.debicheckStatus !== 'not_started') {
+  // A declined mandate is explicitly re-sendable — the borrower may simply
+  // not have gotten to their bank's approval prompt in time, used the wrong
+  // banking app, or changed their mind and now wants to go ahead. Only a
+  // mandate that's actually in flight with the provider (sent, awaiting the
+  // borrower's bank) or already confirmed is blocked, since THOSE genuinely
+  // need to be cancelled with the provider first rather than silently
+  // resent underneath an existing one. Without this exception, a declined
+  // mandate was a permanent dead end with no way to retry short of editing
+  // the database directly.
+  const RESENDABLE_STATUSES = ['not_started', 'mandate_declined'];
+  if (app.collections?.debicheckStatus && !RESENDABLE_STATUSES.includes(app.collections.debicheckStatus)) {
     return res.status(400).json({ error: `A DebiCheck mandate has already been initiated for this loan (status: ${app.collections.debicheckStatus}). Cancel it with your provider first if you need to resend.` });
   }
 
@@ -531,6 +541,12 @@ router.post('/applications/:reference/record-payment', requireAdmin, asyncHandle
   const app = await db.find('applications', (a) => a.reference === req.params.reference);
   if (!app) return res.status(404).json({ error: 'Application not found.' });
   if (app.status !== 'active') return res.status(400).json({ error: `Can only record payments against an active loan (current status: ${app.status}).` });
+  // Same gate as the collections sweep: "active" only means signed. A
+  // payment can't be owed on a loan whose funds were never actually
+  // disbursed — recording one here would be nonsensical bookkeeping.
+  if (app.disbursement?.status !== 'disbursed') {
+    return res.status(400).json({ error: `This loan hasn't been disbursed yet (disbursement status: ${app.disbursement?.status || 'unknown'}) — there's nothing to collect against until funds have actually gone out.` });
+  }
 
   const effectiveDate = paidAt ? new Date(paidAt) : new Date();
   const settlement = calculateEarlySettlement(app, effectiveDate);
@@ -729,11 +745,60 @@ router.post('/applications/:reference/legal/enforcement', requireAdmin, asyncHan
 // be perfectly approved while these env vars are simply never set.
 router.get('/whatsapp-status', requireAdmin, asyncHandler(async (req, res) => {
   const publicUrl = getPublicAppUrl();
+
+  // "The env vars are set" and "Meta will actually still accept this
+  // token" are two different facts, same way "the template is approved"
+  // and "the code is using it" were. A System User token doesn't expire
+  // on its own, but it IS revoked if the token is regenerated in Meta
+  // Business Manager, the System User's permissions are changed, or the
+  // app's access to the WhatsApp Business Account is removed — none of
+  // which would change whether the env var is *set*. This calls Meta
+  // directly, right now, so "is it set" and "does it actually still work"
+  // stop being conflated.
+  let tokenValid = null;
+  let tokenCheckError = null;
+  if (process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+    try {
+      const checkRes = await fetch(
+        `https://graph.facebook.com/v20.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}?fields=id`,
+        { headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}` } }
+      );
+      const checkData = await checkRes.json().catch(() => null);
+      if (checkRes.ok) {
+        tokenValid = true;
+      } else {
+        tokenValid = false;
+        tokenCheckError = checkData?.error?.message || `HTTP ${checkRes.status}`;
+      }
+    } catch (err) {
+      tokenValid = false;
+      tokenCheckError = `Could not reach Meta's API: ${err.message}`;
+    }
+  }
+
+  // Same idea for the database: a 500 on /api/admin/stats or
+  // /api/admin/applications shows up on the frontend as silently blank
+  // stat cards or an empty table with no clue why. OTP delivery is wired
+  // through the same database (every requested code is written to
+  // otp_verifications before it's sent), so a database outage presents as
+  // both "OTPs aren't sending" and "the dashboard shows nothing" at once —
+  // this check surfaces that directly instead of leaving it to guesswork.
+  let databaseReachable = true;
+  let databaseCheckError = null;
+  try {
+    await db.readAll('applications');
+  } catch (err) {
+    databaseReachable = false;
+    databaseCheckError = err.message;
+  }
+
   res.json({
     accessTokenSet: Boolean(process.env.WHATSAPP_ACCESS_TOKEN),
     phoneNumberIdSet: Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID),
     businessNumberSet: Boolean(process.env.WHATSAPP_BUSINESS_NUMBER),
     verifyTokenSet: Boolean(process.env.WHATSAPP_VERIFY_TOKEN),
+    tokenValid,
+    tokenCheckError,
     otpTemplateConfigured: Boolean(process.env.WHATSAPP_OTP_TEMPLATE_NAME),
     otpTemplateName: process.env.WHATSAPP_OTP_TEMPLATE_NAME || null,
     otpTemplateLang: process.env.WHATSAPP_OTP_TEMPLATE_LANG || null,
@@ -744,6 +809,8 @@ router.get('/whatsapp-status', requireAdmin, asyncHandler(async (req, res) => {
     // instead of erroring loudly.
     publicAppUrl: publicUrl,
     publicAppUrlConfigured: publicUrl !== 'https://your-domain.example',
+    databaseReachable,
+    databaseCheckError,
   });
 }));
 

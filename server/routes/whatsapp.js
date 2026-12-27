@@ -25,6 +25,44 @@ function runSerialized(phone, task) {
   return next;
 }
 
+const TOTAL_SECTIONS = 6;
+const SECTION_TITLES = {
+  1: 'Personal details',
+  2: 'About you',
+  3: 'Employment & income',
+  4: 'Loan details',
+  5: 'Banking details for payout',
+  6: 'Review & declarations',
+};
+function sectionBanner(num) {
+  return `SECTION ${num} OF ${TOTAL_SECTIONS} — ${SECTION_TITLES[num].toUpperCase()}`;
+}
+
+const MARITAL_LABELS = {
+  single: 'Single',
+  married_in_community: 'Married in community of property',
+  married_out_of_community: 'Married out of community of property',
+  divorced_widowed: 'Divorced / widowed',
+};
+const RESIDENTIAL_LABELS = {
+  own_bonded: 'Own home (bond)',
+  own_paid_off: 'Own home (paid off)',
+  renting: 'Renting',
+  living_with_family: 'Living with family',
+};
+const EMPLOYMENT_LABELS = {
+  formal_permanent: 'Permanent employee',
+  formal_contract: 'Contract employee',
+  self_employed: 'Self-employed',
+  informal: 'Informal / piece work',
+  unemployed: 'Unemployed',
+};
+
+function fmtR(n) {
+  const num = Number(n) || 0;
+  return `R${num.toLocaleString('en-ZA')}`;
+}
+
 // ---------------------------------------------------------------------------
 // GET /api/whatsapp/webhook — Meta's verification handshake.
 // When you register this URL in the Meta App Dashboard, it calls this with
@@ -186,12 +224,20 @@ router.post('/webhook', async (req, res) => {
 });
 
 // Dispatches an advanceConversation() result to the right WhatsApp send
-// function. Most steps just return a plain string (sent as normal text);
+// function. Most steps just return a plain string (sent as normal text};
 // steps with a small, fixed set of options return a small descriptor
 // object instead, so the customer gets a real tappable list/buttons
 // rather than being asked to type a number — this is what actually fixes
-// "reply with 1-4", not just clearer wording around it.
+// "reply with 1-4", not just clearer wording around it. A step that needs
+// to send more than one message (e.g. a section banner followed by the
+// actual question) returns an array, sent in order.
 async function sendReply(to, reply) {
+  if (Array.isArray(reply)) {
+    for (const part of reply) {
+      await sendReply(to, part);
+    }
+    return;
+  }
   if (typeof reply === 'string') {
     return sendWhatsAppMessage(to, reply);
   }
@@ -227,9 +273,12 @@ async function saveSession(session) {
 // console use — one shared path, so a hard gate or consent requirement
 // added there applies here too, not just on the other channels.
 //
-// Related fields are batched into single combined questions where doing so
-// doesn't lose anything — a WhatsApp conversation with 25 separate
-// round-trips would be worse UX than the form it's replacing, not better.
+// The ~25 questions are grouped into the same 6 sections as the web
+// widget (announced with a short banner message at the start of each),
+// and a final review-and-declarations step shows everything captured
+// before anything is actually submitted — mirroring the web flow so a
+// customer who switches channels mid-application sees the same shape of
+// conversation either way.
 async function advanceConversation(session, text) {
   switch (session.step) {
     case 'post_web_redirect': {
@@ -254,7 +303,11 @@ async function advanceConversation(session, text) {
     case 'welcome':
       session.step = 'ask_name';
       await saveSession(session);
-      return "Welcome to Khula Financial Services 🌱 Grow. Thrive. Rise.\n\nI can get you a loan decision in under 2 minutes. What's your full name?";
+      return [
+        "Welcome to Khula Financial Services 🌱 Grow. Thrive. Rise.\n\nI'll take you through your application in 6 short sections — personal details, your situation, employment, the loan itself, your banking details, and a final review before you submit. It usually takes about 5 minutes.",
+        sectionBanner(1),
+        "What's your full name, as it appears on your ID?",
+      ];
 
     case 'ask_name':
       session.data.fullName = text;
@@ -281,17 +334,20 @@ async function advanceConversation(session, text) {
 
       session.step = 'ask_marital_status';
       await saveSession(session);
-      return {
-        interactive: 'list',
-        body: 'Marital status?',
-        buttonLabel: 'Select',
-        options: [
-          { id: 'single', title: 'Single' },
-          { id: 'married_in_community', title: 'Married in community' },
-          { id: 'married_out_of_community', title: 'Married out of comm.' },
-          { id: 'divorced_widowed', title: 'Divorced/widowed' },
-        ],
-      };
+      return [
+        sectionBanner(2),
+        {
+          interactive: 'list',
+          body: 'What is your marital status?',
+          buttonLabel: 'Select',
+          options: [
+            { id: 'single', title: 'Single' },
+            { id: 'married_in_community', title: 'Married in community' },
+            { id: 'married_out_of_community', title: 'Married out of comm.' },
+            { id: 'divorced_widowed', title: 'Divorced/widowed' },
+          ],
+        },
+      ];
     }
 
     case 'ask_marital_status': {
@@ -325,55 +381,35 @@ async function advanceConversation(session, text) {
       await saveSession(session);
       return {
         interactive: 'buttons',
-        body: "Are you currently under debt review? (If yes, we won't be able to proceed — this is a legal requirement, not a Khula policy choice.)",
+        body: "One important question: are you currently under debt review?",
         options: [{ id: 'no', title: 'No' }, { id: 'yes', title: 'Yes' }],
       };
     }
 
     case 'ask_debt_review':
       session.data.underDebtReview = text === 'yes' || /^y(es)?$/i.test(text.trim());
-      session.step = 'ask_consent_bundle';
-      await saveSession(session);
-      return {
-        interactive: 'buttons',
-        body: 'Almost through the legal bits — please confirm ALL of the following:\n\n' +
-          '✓ I consent to Khula processing my personal information under POPIA\n' +
-          '✓ I consent to a credit bureau check being run on my profile\n' +
-          '✓ All information I provide is true, accurate, and complete\n' +
-          '✓ I have not withheld anything that could affect this decision\n' +
-          '✓ I authorise Khula to verify the information I provide\n' +
-          '✓ I understand this does not guarantee approval',
-        options: [{ id: 'agree', title: 'I agree' }, { id: 'stop', title: 'Stop' }],
-      };
-
-    case 'ask_consent_bundle':
-      if (text === 'stop' || /^stop$/i.test(text.trim())) {
-        return "No problem — we can't proceed without this consent, but message us anytime if you change your mind.";
+      if (session.data.underDebtReview) {
+        session.step = 'done';
+        await saveSession(session);
+        return "We're not able to proceed with an application while you're under debt review — this is a legal requirement, not a Khula policy choice. Once your debt review has ended, we'd be glad to help.";
       }
-      if (text !== 'agree' && !/^agree$/i.test(text.trim())) {
-        return {
-          interactive: 'buttons',
-          body: "We need your agreement to all of the above to continue.",
-          options: [{ id: 'agree', title: 'I agree' }, { id: 'stop', title: 'Stop' }],
-        };
-      }
-      session.data.popiaConsent = true;
-      session.data.creditBureauConsent = true;
-      session.data.declarationsAccepted = true;
       session.step = 'ask_employment';
       await saveSession(session);
-      return {
-        interactive: 'list',
-        body: 'What best describes your employment?',
-        buttonLabel: 'Select',
-        options: [
-          { id: 'formal_permanent', title: 'Permanent employee' },
-          { id: 'formal_contract', title: 'Contract employee' },
-          { id: 'self_employed', title: 'Self-employed' },
-          { id: 'informal', title: 'Informal/piece work' },
-          { id: 'unemployed', title: 'Unemployed' },
-        ],
-      };
+      return [
+        sectionBanner(3),
+        {
+          interactive: 'list',
+          body: 'What best describes your employment?',
+          buttonLabel: 'Select',
+          options: [
+            { id: 'formal_permanent', title: 'Permanent employee' },
+            { id: 'formal_contract', title: 'Contract employee' },
+            { id: 'self_employed', title: 'Self-employed' },
+            { id: 'informal', title: 'Informal/piece work' },
+            { id: 'unemployed', title: 'Unemployed' },
+          ],
+        },
+      ];
 
     case 'ask_employment': {
       const valid = ['formal_permanent', 'formal_contract', 'self_employed', 'informal', 'unemployed'];
@@ -381,35 +417,45 @@ async function advanceConversation(session, text) {
         return { interactive: 'list', body: 'Please pick one from the list.', buttonLabel: 'Select', options: valid.map((v) => ({ id: v, title: v.replace(/_/g, ' ') })) };
       }
       session.data.employmentType = text;
-      session.step = 'ask_employer_details';
+      session.step = 'ask_employer_name';
       await saveSession(session);
-      return "Employer/business name and their phone number, in one message like:\nABC Traders, 0115551234\n\n(Reply 'skip' if self-employed/informal with no fixed employer)";
+      return "What's your employer or business name? (Reply 'skip' if you're self-employed or do informal work with no fixed employer.)";
     }
 
-    case 'ask_employer_details': {
+    case 'ask_employer_name': {
       if (/^skip$/i.test(text.trim())) {
         session.data.employerName = null;
         session.data.employerPhone = null;
-      } else {
-        const parts = text.split(',').map((p) => p.trim());
-        session.data.employerName = parts[0] || null;
-        session.data.employerPhone = parts[1] || null;
+        session.step = 'ask_months_employed';
+        await saveSession(session);
+        return 'How many months have you been in your current job or business?';
       }
-      session.step = 'ask_months_salary';
+      session.data.employerName = text.trim();
+      session.step = 'ask_employer_phone';
       await saveSession(session);
-      return "How many months have you worked there, and what day of the month do you get paid? One message like:\n18 months, 25th\n\n(If paid on the last working day, just say 'last')";
+      return "And their phone number? (Reply 'skip' if you don't have one.)";
     }
 
-    case 'ask_months_salary': {
+    case 'ask_employer_phone':
+      session.data.employerPhone = /^skip$/i.test(text.trim()) ? null : text.trim();
+      session.step = 'ask_months_employed';
+      await saveSession(session);
+      return 'How many months have you been in your current job or business?';
+
+    case 'ask_months_employed': {
       const monthsMatch = text.match(/\d+/);
-      if (!monthsMatch) return "Please include how many months, e.g. '18 months, 25th'";
+      if (!monthsMatch) return 'Please reply with just the number of months, e.g. 18';
       session.data.monthsEmployed = parseInt(monthsMatch[0], 10);
-      const dayPart = text.split(',')[1] || text;
-      session.data.salaryPaymentDate = dayPart.trim();
+      session.step = 'ask_salary_date';
+      await saveSession(session);
+      return "What day of the month do you usually get paid? (e.g. 25, or reply 'last' if it's the last working day of the month)";
+    }
+
+    case 'ask_salary_date':
+      session.data.salaryPaymentDate = text.trim();
       session.step = 'ask_income';
       await saveSession(session);
-      return "What's your average NET monthly income (after tax), in Rand? e.g. 8500";
-    }
+      return "What's your average NET monthly income, after tax, in Rand? For example: 8500";
 
     case 'ask_income': {
       const income = Number(text.replace(/[^\d.]/g, ''));
@@ -417,7 +463,7 @@ async function advanceConversation(session, text) {
       session.data.netMonthlyIncome = income;
       session.step = 'ask_commission_overtime';
       await saveSession(session);
-      return "Any regular commission or overtime (average over the last 3 months)? Reply with the Rand amount, or '0' if none.";
+      return "Do you earn any regular commission or overtime? If so, reply with the average monthly Rand amount over the last 3 months — otherwise reply 0.";
     }
 
     case 'ask_commission_overtime': {
@@ -427,35 +473,95 @@ async function advanceConversation(session, text) {
       session.data.averageOvertime3mo = 0;
       session.step = 'ask_expenses';
       await saveSession(session);
-      return "And your average monthly living expenses (rent, food, transport — not including other debt), in Rand?";
+      return "What are your average monthly living expenses — rent, food, transport and similar? (Not including other loan repayments, which we'll ask about next.)";
     }
 
     case 'ask_expenses': {
       const expenses = Number(text.replace(/[^\d.]/g, ''));
       if (expenses == null || isNaN(expenses) || expenses < 0) return 'Please send just the number, e.g. 4200';
       session.data.monthlyExpenses = expenses;
-      session.step = 'ask_debts';
+      session.data.existingDebts = [];
+      session.step = 'ask_debt_has_any';
       await saveSession(session);
-      return "Any other loans or accounts (store cards, other lenders)? List each on its own line like:\nCapfin, personal loan, 5000, 800\n\n(Provider, type, balance owed, monthly instalment)\n\nOr reply 'none' if you don't have any.";
+      return {
+        interactive: 'buttons',
+        body: 'Do you currently have any other loans or accounts you pay monthly — a personal loan, store card, vehicle finance, and so on?',
+        options: [{ id: 'none', title: 'No, none' }, { id: 'yes', title: 'Yes, add one' }],
+      };
     }
 
-    case 'ask_debts': {
-      if (/^none$/i.test(text.trim())) {
-        session.data.existingDebts = [];
-      } else {
-        session.data.existingDebts = text.split('\n').map((line) => {
-          const parts = line.split(',').map((p) => p.trim());
-          return { provider: parts[0] || '', type: parts[1] || '', balance: Number(parts[2]) || 0, instalment: Number(parts[3]) || 0 };
-        }).filter((d) => d.provider);
+    case 'ask_debt_has_any':
+      if (text === 'none' || /^no(ne)?$/i.test(text.trim())) {
+        return await startLoanDetailsSection(session);
       }
-      session.step = 'ask_amount';
+      session.data._debtDraft = {};
+      session.step = 'ask_debt_provider';
       await saveSession(session);
-      return `How much would you like to borrow? (Between R${process.env.MIN_LOAN_AMOUNT || 500} and R${process.env.MAX_LOAN_AMOUNT || 1000})`;
+      return 'Who is it with? (e.g. Capfin, a store card, a family loan)';
+
+    case 'ask_debt_provider':
+      session.data._debtDraft.provider = text.trim();
+      session.step = 'ask_debt_type';
+      await saveSession(session);
+      return {
+        interactive: 'list',
+        body: 'What kind of debt is this?',
+        buttonLabel: 'Select',
+        options: [
+          { id: 'Personal loan', title: 'Personal loan' },
+          { id: 'Store/credit card', title: 'Store or credit card' },
+          { id: 'Vehicle finance', title: 'Vehicle finance' },
+          { id: 'Other', title: 'Other' },
+        ],
+      };
+
+    case 'ask_debt_type':
+      session.data._debtDraft.type = text.trim();
+      session.step = 'ask_debt_balance';
+      await saveSession(session);
+      return 'Roughly how much do you still owe on it, in Rand?';
+
+    case 'ask_debt_balance': {
+      const balance = Number(text.replace(/[^\d.]/g, ''));
+      if (isNaN(balance)) return 'Please reply with just the number, e.g. 5000';
+      session.data._debtDraft.balance = balance;
+      session.step = 'ask_debt_instalment';
+      await saveSession(session);
+      return "And what's the monthly instalment on it?";
     }
+
+    case 'ask_debt_instalment': {
+      const instalment = Number(text.replace(/[^\d.]/g, ''));
+      if (isNaN(instalment)) return 'Please reply with just the number, e.g. 800';
+      session.data._debtDraft.instalment = instalment;
+      session.data.existingDebts.push(session.data._debtDraft);
+      session.data._debtDraft = null;
+      session.step = 'ask_debt_another';
+      await saveSession(session);
+      return {
+        interactive: 'buttons',
+        body: `Got it — added. Any other accounts to add? (${session.data.existingDebts.length} added so far)`,
+        options: [{ id: 'yes', title: 'Yes, add another' }, { id: 'no', title: "No, that's all" }],
+      };
+    }
+
+    case 'ask_debt_another':
+      if (text === 'yes' || /^y(es)?$/i.test(text.trim())) {
+        session.data._debtDraft = {};
+        session.step = 'ask_debt_provider';
+        await saveSession(session);
+        return 'Who is it with?';
+      }
+      return await startLoanDetailsSection(session);
 
     case 'ask_amount': {
       const amount = Number(text.replace(/[^\d.]/g, ''));
       if (!amount) return 'Please send just the number, e.g. 800';
+      const min = Number(process.env.MIN_LOAN_AMOUNT) || 500;
+      const max = Number(process.env.MAX_LOAN_AMOUNT) || 1000;
+      if (amount < min || amount > max) {
+        return `We can currently offer between ${fmtR(min)} and ${fmtR(max)}. Please choose an amount in that range.`;
+      }
       // Salary advance — always due at month-end, no term to choose.
       session.data.requestedAmount = amount;
       session.data.termMonths = 1;
@@ -468,7 +574,10 @@ async function advanceConversation(session, text) {
       session.data.loanPurpose = text;
       session.step = 'ask_bank_holder';
       await saveSession(session);
-      return "Almost done — I need your payout bank details. This account must be in your own name.\n\nWhat's the account holder's full name?";
+      return [
+        sectionBanner(5),
+        "This account must be in your own name, so we can pay your loan directly to you. What's the account holder's full name?",
+      ];
 
     case 'ask_bank_holder':
       session.data.bankAccountHolder = text;
@@ -499,7 +608,7 @@ async function advanceConversation(session, text) {
       if (text === 'Other') {
         session.step = 'ask_bank_name_other';
         await saveSession(session);
-        return 'No problem — please type your bank\'s name.';
+        return "No problem — please type your bank's name.";
       }
       session.data.bankName = text;
       const matched = matchBankName(text);
@@ -537,10 +646,8 @@ async function advanceConversation(session, text) {
       if (!/^\d{6,17}$/.test(acc)) return "That doesn't look like a valid account number. Please try again.";
       session.data.accountNumber = acc;
       if (session.data.branchCodeAutoFilled) {
-        // Already have the branch code — skip straight to finishing up.
-        session.step = 'done';
-        await saveSession(session);
-        return await finalizeApplication(session);
+        // Already have the branch code — skip straight to the review.
+        return await showReview(session);
       }
       session.step = 'ask_branch_code';
       await saveSession(session);
@@ -549,9 +656,28 @@ async function advanceConversation(session, text) {
 
     case 'ask_branch_code':
       session.data.branchCode = /^skip$/i.test(text.trim()) ? null : text.replace(/\s/g, '');
-      session.step = 'done';
-      await saveSession(session);
-      return await finalizeApplication(session);
+      return await showReview(session);
+
+    case 'ask_review':
+      if (text === 'agree' || /^(agree|confirm|yes)$/i.test(text.trim())) {
+        session.data.popiaConsent = true;
+        session.data.creditBureauConsent = true;
+        session.data.declarationsAccepted = true;
+        session.step = 'done';
+        await saveSession(session);
+        return await finalizeApplication(session);
+      }
+      if (text === 'stop' || /^(stop|restart|start over)$/i.test(text.trim())) {
+        session.step = 'welcome';
+        session.data = {};
+        await saveSession(session);
+        return "No problem — reply START whenever you'd like to begin a new application.";
+      }
+      return {
+        interactive: 'buttons',
+        body: 'Please confirm the details above are correct, or start over if something needs to change.',
+        options: [{ id: 'agree', title: 'Confirm & submit' }, { id: 'stop', title: 'Start over' }],
+      };
 
     case 'done':
     default: {
@@ -578,6 +704,75 @@ async function advanceConversation(session, text) {
       return "Please type your full name exactly as it appears on your application — that's your signature.";
     }
   }
+}
+
+async function startLoanDetailsSection(session) {
+  session.step = 'ask_amount';
+  await saveSession(session);
+  const min = Number(process.env.MIN_LOAN_AMOUNT) || 500;
+  const max = Number(process.env.MAX_LOAN_AMOUNT) || 1000;
+  return [
+    sectionBanner(4),
+    `How much would you like to borrow? (Between ${fmtR(min)} and ${fmtR(max)})`,
+  ];
+}
+
+// The review screen: everything the applicant has entered, in one message,
+// with the consent declarations attached right at the end — exactly where
+// they belong in a normal bank application (next to the final "submit",
+// not bundled in mid-flow before employment is even asked about). This is
+// the one chance to catch a typo'd ID number or the wrong bank account
+// before it's actually submitted.
+async function showReview(session) {
+  session.step = 'ask_review';
+  await saveSession(session);
+  const d = session.data;
+  const debtsLine = (d.existingDebts && d.existingDebts.length)
+    ? d.existingDebts.map((x) => `  • ${x.provider} (${x.type}) — owes ${fmtR(x.balance)}, ${fmtR(x.instalment)}/month`).join('\n')
+    : '  • None';
+
+  const summary =
+    `${sectionBanner(6)}\n\nPlease check everything below before you submit:\n\n` +
+    `PERSONAL\n` +
+    `  Name: ${d.fullName}\n` +
+    `  ID number: ${d.idNumber}\n` +
+    `  Marital status: ${MARITAL_LABELS[d.maritalStatus] || d.maritalStatus}\n` +
+    `  Living situation: ${RESIDENTIAL_LABELS[d.residentialStatus] || d.residentialStatus}\n\n` +
+    `EMPLOYMENT & INCOME\n` +
+    `  Employment: ${EMPLOYMENT_LABELS[d.employmentType] || d.employmentType}\n` +
+    `  Employer: ${d.employerName || 'Not provided'}\n` +
+    `  Months employed: ${d.monthsEmployed}\n` +
+    `  Pay day: ${d.salaryPaymentDate}\n` +
+    `  Net monthly income: ${fmtR(d.netMonthlyIncome)}\n` +
+    `  Commission/overtime (avg): ${fmtR(d.averageCommission3mo)}\n` +
+    `  Monthly expenses: ${fmtR(d.monthlyExpenses)}\n` +
+    `  Other accounts:\n${debtsLine}\n\n` +
+    `LOAN\n` +
+    `  Amount requested: ${fmtR(d.requestedAmount)}\n` +
+    `  Purpose: ${d.loanPurpose}\n\n` +
+    `BANKING\n` +
+    `  Account holder: ${d.bankAccountHolder}\n` +
+    `  Bank: ${d.bankName}\n` +
+    `  Account number: ${d.accountNumber}\n` +
+    `  Branch code: ${d.branchCode || 'Not provided'}`;
+
+  const declarations =
+    "By submitting, you also confirm:\n\n" +
+    "✓ You consent to Khula processing your personal information under POPIA\n" +
+    "✓ You consent to a credit bureau check being run on your profile\n" +
+    "✓ All information you've provided is true, accurate, and complete\n" +
+    "✓ You haven't withheld anything that could affect this decision\n" +
+    "✓ You authorise Khula to verify the information you've provided\n" +
+    "✓ You understand this does not guarantee approval";
+
+  return [
+    summary,
+    {
+      interactive: 'buttons',
+      body: declarations,
+      options: [{ id: 'agree', title: 'Confirm & submit' }, { id: 'stop', title: 'Start over' }],
+    },
+  ];
 }
 
 async function checkExistingOrOfferFresh(session) {
@@ -676,7 +871,7 @@ async function finalizeApplication(session) {
     return `Sorry, ${result.error} Message START to try again.`;
   }
 
-  const { decision, reference, message, quotation } = result.response;
+  const { decision, reference, message } = result.response;
 
   if (decision === 'approved') {
     const base = getPublicAppUrl();
@@ -693,7 +888,6 @@ async function finalizeApplication(session) {
       url: `${base}/upload.html?ref=${reference}`,
     };
   }
-
 
   return message + '\n\nMessage us here anytime to check your status.';
 }

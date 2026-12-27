@@ -21,7 +21,19 @@ const MAX_OVERDUE_REMINDERS = Number(process.env.MAX_OVERDUE_REMINDERS || 4);
 
 async function runCollectionsSweep() {
   const applications = await db.readAll('applications');
-  const activeLoans = applications.filter((a) => a.status === 'active' && a.collections?.repaymentSchedule?.length);
+  // status === 'active' only means the loan is SIGNED — it becomes true the
+  // instant the borrower types their name, well before the DebiCheck mandate
+  // is confirmed and funds actually move. Without the disbursement check
+  // below, a signed-but-not-yet-disbursed (or mandate-declined) loan would
+  // still be swept into "payment due" / "we couldn't collect" reminders for
+  // money the borrower was never actually paid — a real compliance problem,
+  // not just a bad look. Collections activity can only ever start once
+  // disbursement has genuinely happened.
+  const activeLoans = applications.filter((a) =>
+    a.status === 'active' &&
+    a.disbursement?.status === 'disbursed' &&
+    a.collections?.repaymentSchedule?.length
+  );
 
   const results = { remindersSent: 0, overdueNoticesSent: 0, repeatOverdueRemindersSent: 0, errors: [] };
   const now = new Date();
