@@ -40,4 +40,16 @@ async function update(collection, predicate, updater) {
   return impl.update(collection, predicate, updater);
 }
 
-module.exports = { readAll, writeAll, insert, find, filter, update, usingPostgres };
+async function saveBlob(reference, filename, buffer) {
+  return impl.saveBlob(reference, filename, buffer);
+}
+
+async function readBlob(reference, filename) {
+  return impl.readBlob(reference, filename);
+}
+
+async function deleteBlob(reference, filename) {
+  return impl.deleteBlob(reference, filename);
+}
+
+module.exports = { readAll, writeAll, insert, find, filter, update, saveBlob, readBlob, deleteBlob, usingPostgres };

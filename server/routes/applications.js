@@ -114,7 +114,7 @@ router.post(
         rejected.push({ type, reason: 'Unsupported or unrecognized file type. Only PDF files are accepted.' });
         continue;
       }
-      const { id, filename } = saveDocument(app.reference, file.buffer);
+      const { id, filename } = await saveDocument(app.reference, file.buffer);
       newDocuments.push({
         id,
         type,

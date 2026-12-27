@@ -5,7 +5,7 @@ const db = require('../lib/db');
 const { signToken, requireAdmin, checkPassword } = require('../lib/auth');
 const { readDocument } = require('../lib/documentStore');
 const { initiateMandate } = require('../lib/debicheck');
-const { sendThankYou, sendDisbursementConfirmation, sendMandateDeclinedNotice, sendSettlementConfirmation, sendApprovalQuoteReveal } = require('../lib/reminders');
+const { sendThankYou, sendDisbursementConfirmation, sendMandateDeclinedNotice, sendSettlementConfirmation, sendApprovalQuoteReveal, fmtR } = require('../lib/reminders');
 const { getPublicAppUrl } = require('../lib/applicationEngine');
 const { sendWhatsAppMessage } = require('../lib/whatsappSender');
 const { toWhatsAppFormat } = require('../lib/phoneFormat');
@@ -155,7 +155,7 @@ router.get('/applications/:reference/documents/:docId', requireAdmin, asyncHandl
 
   let buffer;
   try {
-    buffer = readDocument(app.reference, doc.storedFilename);
+    buffer = await readDocument(app.reference, doc.storedFilename);
   } catch (err) {
     // Distinguishing these matters enormously: a missing file means the
     // document is gone (almost certainly Render's ephemeral disk wiping
@@ -165,8 +165,18 @@ router.get('/applications/:reference/documents/:docId', requireAdmin, asyncHandl
     // fix — this is exactly what happened investigating a real
     // customer's missing documents.
     if (err.code === 'ENOENT') {
+      // Documents are stored in Postgres (db.saveBlob/readBlob) when
+      // DATABASE_URL is set, same as application records — so this no
+      // longer means "wiped by a redeploy" in production. It still can
+      // locally (db.usingPostgres === false uses local disk, which really
+      // is wiped on restart), and it can still happen in Postgres mode for
+      // a document uploaded before this fix shipped, since those were only
+      // ever on the old ephemeral disk and are genuinely gone for good.
+      const explanation = db.usingPostgres
+        ? 'This document no longer exists in storage. If it was uploaded before documents moved into the database, it was only ever on the server\'s local disk and was lost in an earlier redeploy — there\'s no way to recover it. The application record survived; the file itself did not.'
+        : 'This document file no longer exists on disk. This almost always means the server restarted since it was uploaded — the local file backend doesn\'t persist across restarts; set DATABASE_URL to store documents in Postgres instead. The application record survived; the file itself did not.';
       return res.status(404).json({
-        error: 'This document file no longer exists on disk. This almost always means the server redeployed since it was uploaded — Render\'s standard disk is ephemeral and gets wiped on every deploy unless a Persistent Disk is attached. The application record survived; the file itself did not. The customer will need to re-upload this document.',
+        error: `${explanation} The customer will need to re-upload this document.`,
         code: 'FILE_MISSING',
       });
     }
@@ -501,8 +511,8 @@ router.post('/applications/:reference/notifications/send-balance-summary', requi
     const owedOnNext = Math.round((next.amount - (next.amountPaid || 0)) * 100) / 100;
     message = `Hi ${firstName}, here's where your Khula loan (${app.reference}) stands:\n\n` +
       `• Instalments remaining: ${unpaid.length} of ${schedule.length}\n` +
-      `• Next instalment: R${owedOnNext.toFixed(2)} due ${new Date(next.dueDate).toLocaleDateString('en-ZA')}\n` +
-      (settlement.settlementAmount != null ? `• To settle everything today instead: R${settlement.settlementAmount.toFixed(2)}\n` : '') +
+      `• Next instalment: ${fmtR(owedOnNext)} due ${new Date(next.dueDate).toLocaleDateString('en-ZA')}\n` +
+      (settlement.settlementAmount != null ? `• To settle everything today instead: ${fmtR(settlement.settlementAmount)}\n` : '') +
       `\nMessage us here anytime with questions.`;
   }
 
@@ -568,7 +578,7 @@ router.post('/applications/:reference/record-payment', requireAdmin, asyncHandle
       paymentHistory: [...(a.paymentHistory || []), { ...paymentRecord, type: 'early_settlement', settlementAmount: settlement.settlementAmount, overpayment }],
       refundOwed: overpayment > 0 ? (a.refundOwed || 0) + overpayment : a.refundOwed || 0,
       adminNotes: [...(a.adminNotes || []), {
-        note: `Early settlement recorded: R${paymentAmount.toFixed(2)} received against a settlement figure of R${settlement.settlementAmount.toFixed(2)}.${overpayment > 0 ? ` R${overpayment.toFixed(2)} overpaid — owed back to customer.` : ''}`,
+        note: `Early settlement recorded: ${fmtR(paymentAmount)} received against a settlement figure of ${fmtR(settlement.settlementAmount)}.${overpayment > 0 ? ` ${fmtR(overpayment)} overpaid — owed back to customer.` : ''}`,
         at: new Date().toISOString(),
         by: req.admin.email,
       }],
@@ -605,7 +615,7 @@ router.post('/applications/:reference/record-payment', requireAdmin, asyncHandle
     paymentHistory: [...(a.paymentHistory || []), { ...paymentRecord, type: 'instalment_allocation' }],
     refundOwed: leftoverUnallocated > 0 ? (a.refundOwed || 0) + leftoverUnallocated : a.refundOwed || 0,
     adminNotes: [...(a.adminNotes || []), {
-      note: `Payment of R${paymentAmount.toFixed(2)} recorded and allocated oldest-instalment-first.${allPaid ? ' Loan fully repaid.' : ''}`,
+      note: `Payment of ${fmtR(paymentAmount)} recorded and allocated oldest-instalment-first.${allPaid ? ' Loan fully repaid.' : ''}`,
       at: new Date().toISOString(),
       by: req.admin.email,
     }],

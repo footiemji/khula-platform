@@ -69,4 +69,30 @@ function filter(name, predicate) {
   return readAll(name).filter(predicate);
 }
 
-module.exports = { readAll, writeAll, insert, update, find, filter };
+// Uploaded KYC documents (already encrypted by fileEncryption.js before
+// they reach here) — one folder per application reference, same layout
+// documentStore.js always used directly. Fine for local/free-tier use;
+// the Postgres backend (db.postgres.js) is what you actually want in
+// production, since this directory is wiped on every Render redeploy.
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+
+function blobPath(reference, filename) {
+  return path.join(UPLOAD_DIR, reference, filename);
+}
+
+function saveBlob(reference, filename, buffer) {
+  const dir = path.join(UPLOAD_DIR, reference);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(blobPath(reference, filename), buffer);
+}
+
+function readBlob(reference, filename) {
+  return fs.readFileSync(blobPath(reference, filename)); // throws ENOENT if missing, same as the Postgres backend
+}
+
+function deleteBlob(reference, filename) {
+  const filePath = blobPath(reference, filename);
+  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+}
+
+module.exports = { readAll, writeAll, insert, update, find, filter, saveBlob, readBlob, deleteBlob, UPLOAD_DIR };
