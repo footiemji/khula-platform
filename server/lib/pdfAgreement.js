@@ -88,9 +88,12 @@ function streamPreAgreementPDF(res, app, reconsiderationDays = 5) {
       { width: 495 }
     );
     if (q.aboveShortTermCreditCeiling) {
+      const reasons = [];
+      if (q.exceedsAmountCeiling) reasons.push(`the amount is above R${q.shortTermCreditCeiling}`);
+      if (q.exceedsTermCeiling) reasons.push(`the term is longer than ${q.shortTermCreditTermCeilingMonths} months`);
       doc.moveDown(0.3);
       doc.fontSize(8).font('Helvetica-Bold').fillColor('#B23A2E').text(
-        `⚠ This loan amount is above R${q.shortTermCreditCeiling}, which is outside the short-term credit bracket these figures are based on. Confirm the correct interest/fee formula with your compliance officer before relying on this quote.`,
+        `⚠ This agreement is outside the short-term credit bracket these figures are based on, because ${reasons.join(' and ')}. Confirm the correct interest/fee formula with your compliance officer before relying on this quote.`,
         { width: 495 }
       );
     }

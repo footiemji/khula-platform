@@ -50,6 +50,7 @@ const CREDIT_LIFE_RATE_PER_1000 = Number(process.env.CREDIT_LIFE_RATE_PER_1000 |
 // which bracket actually governs loans above this threshold before
 // relying on the flat 5% rate for them.
 const SHORT_TERM_CREDIT_CEILING = Number(process.env.SHORT_TERM_CREDIT_CEILING || 8000);
+const SHORT_TERM_CREDIT_TERM_CEILING_MONTHS = Number(process.env.SHORT_TERM_CREDIT_TERM_CEILING_MONTHS || 6);
 
 function calculateInitiationFee(principal) {
   const fee = INITIATION_FEE_BASE + INITIATION_FEE_RATE * Math.max(0, principal - 1000);
@@ -147,9 +148,18 @@ function buildQuotation({ principal, termMonths, isFirstLoan = true }) {
     totalCostOfCredit,
     totalRepayable,
     schedule,
-    aboveShortTermCreditCeiling: principal > SHORT_TERM_CREDIT_CEILING,
+    // Short-term credit is defined by BOTH a principal ceiling and a term
+    // ceiling — a loan can leave the bracket by running too long even if
+    // the amount is small (e.g. R3,000 over 9 months), not only by being
+    // too large. Flag either breach; which one (or both) tripped it is
+    // exposed separately so the quote/PDF can say specifically what's
+    // wrong rather than always blaming the amount.
+    aboveShortTermCreditCeiling: principal > SHORT_TERM_CREDIT_CEILING || termMonths > SHORT_TERM_CREDIT_TERM_CEILING_MONTHS,
+    exceedsAmountCeiling: principal > SHORT_TERM_CREDIT_CEILING,
+    exceedsTermCeiling: termMonths > SHORT_TERM_CREDIT_TERM_CEILING_MONTHS,
     shortTermCreditCeiling: SHORT_TERM_CREDIT_CEILING,
+    shortTermCreditTermCeilingMonths: SHORT_TERM_CREDIT_TERM_CEILING_MONTHS,
   };
 }
 
-module.exports = { buildQuotation, calculateInitiationFee, SHORT_TERM_CREDIT_CEILING };
+module.exports = { buildQuotation, calculateInitiationFee, SHORT_TERM_CREDIT_CEILING, SHORT_TERM_CREDIT_TERM_CEILING_MONTHS };
