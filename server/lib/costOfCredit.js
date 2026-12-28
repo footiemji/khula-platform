@@ -92,6 +92,18 @@ function buildQuotation({ principal, termMonths, isFirstLoan = true }) {
     const insurancePremium = Math.round((balance / 1000) * CREDIT_LIFE_RATE_PER_1000 * 100) / 100;
     const closingBalance = Math.max(0, Math.round((balance - capitalPortion) * 100) / 100);
 
+    // The once-off initiation fee is financed into the loan (the customer
+    // receives the full principal and repays principal + all fees), so it
+    // has to actually show up in a collected instalment somewhere — not
+    // just in the quote's headline totals. It's charged with month 1,
+    // same convention used elsewhere for a once-off fee due at inception.
+    // Omitting this previously meant totalRepayable (shown in the PDF) was
+    // correct, but the actual per-month collection schedule — the figure
+    // that feeds the admin repayments view, the WhatsApp approval message,
+    // and the DebiCheck mandate amount — silently fell short by exactly
+    // the initiation fee on every loan.
+    const initiationFeePortion = month === 1 ? initiationFee : 0;
+
     schedule.push({
       month,
       openingBalance: Math.round(balance * 100) / 100,
@@ -99,7 +111,8 @@ function buildQuotation({ principal, termMonths, isFirstLoan = true }) {
       capitalPortion: Math.round(capitalPortion * 100) / 100,
       serviceFee: MONTHLY_SERVICE_FEE,
       insurancePremium,
-      totalInstalment: Math.round((capitalPortion + interestPortion + MONTHLY_SERVICE_FEE + insurancePremium) * 100) / 100,
+      initiationFeePortion,
+      totalInstalment: Math.round((capitalPortion + interestPortion + MONTHLY_SERVICE_FEE + insurancePremium + initiationFeePortion) * 100) / 100,
       closingBalance,
     });
 

@@ -74,7 +74,7 @@ function streamPreAgreementPDF(res, app, reconsiderationDays = 5) {
       ['Initiation fee (once-off)', fmtZAR(q.initiationFee)],
       ['Monthly service fee', fmtZAR(q.monthlyServiceFee)],
       ['Credit life insurance (first month)', `${fmtZAR(q.schedule[0].insurancePremium)} — reduces as you repay`],
-      ['First month\'s total instalment', fmtZAR(q.firstMonthInstalment)],
+      ['First month\'s total instalment (incl. initiation fee)', fmtZAR(q.firstMonthInstalment)],
     ]);
     doc.moveDown(0.3);
     doc.font('Helvetica-Bold').fontSize(10).fillColor(FOREST).text(`Total interest over the term: ${fmtZAR(q.totalInterest)}`, 50);
