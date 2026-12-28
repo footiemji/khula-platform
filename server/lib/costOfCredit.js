@@ -6,10 +6,19 @@
 // Figures below match Khula's own adopted Credit Underwriting Policy
 // (04_Underwriting_Policy.docx, Section 7), not general NCA research —
 // these are the numbers the company has actually approved:
-//   - Interest: 5%/month flat, no first-loan/repeat-loan distinction (the
-//     underwriting policy and loan agreement both state a single flat
-//     rate — the rate-differentiation mechanism below still exists in
-//     case that changes, but defaults to the same rate either way)
+//   - Interest: 5%/month flat on a consumer's first short-term loan, 3%/month
+//     on any short-term loan after that within the same calendar year. This
+//     isn't a Khula pricing choice — it's a direct NCA requirement (the
+//     interest rate cap itself drops to 3%/month for a repeat short-term
+//     loan, confirmed by the Supreme Court of Appeal after lenders tried to
+//     avoid it), so it applies regardless of how the application itself is
+//     presented to the customer — every application can still look and feel
+//     like a fresh, independent one; only the rate used in the calculation
+//     changes based on the ID number's own borrowing history this year.
+//     applicationEngine.js already determines isFirstLoan correctly (by
+//     looking up prior approved applications for the same ID number within
+//     the current calendar year) and passes it through here — this constant
+//     just needed to actually reflect the lower rate.
 //   - Initiation fee: R165 + 10% of the amount over R1,000, capped at R1,207.50
 //   - Monthly service fee: capped at R69.00
 //   - Credit life insurance: capped at R4.50 per R1,000 of the OUTSTANDING
@@ -27,7 +36,7 @@
 // See docs/COMPLIANCE.md.
 
 const FIRST_LOAN_INTEREST_RATE = Number(process.env.INTEREST_RATE_FIRST_LOAN_PCT || 5) / 100;
-const REPEAT_LOAN_INTEREST_RATE = Number(process.env.INTEREST_RATE_REPEAT_LOAN_PCT || 5) / 100;
+const REPEAT_LOAN_INTEREST_RATE = Number(process.env.INTEREST_RATE_REPEAT_LOAN_PCT || 3) / 100;
 const INITIATION_FEE_BASE = Number(process.env.INITIATION_FEE_BASE || 165);
 const INITIATION_FEE_RATE = Number(process.env.INITIATION_FEE_RATE_PCT || 10) / 100;
 const INITIATION_FEE_CAP = Number(process.env.INITIATION_FEE_CAP || 1207.50);
