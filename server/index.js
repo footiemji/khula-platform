@@ -28,7 +28,18 @@ const PORT = process.env.PORT || 3000;
 
 app.use(helmet({ contentSecurityPolicy: false })); // CSP disabled for the demo inline styles; tighten for production
 app.use(cors());
-app.use(express.json({ limit: '1mb' }));
+// `verify` stashes the exact raw bytes Express received, before JSON.parse
+// touches them, onto req.rawBody. This exists for ONE reason: verifying
+// Meta's X-Hub-Signature-256 on the WhatsApp webhook (see
+// server/routes/whatsapp.js) requires HMAC-ing the literal bytes Meta
+// signed — re-serializing the parsed JSON back to a string almost always
+// produces a byte-for-byte different string (key order, whitespace,
+// number formatting), which would make every signature check fail even
+// for a genuine, unmodified request. Capturing it here, once, for every
+// request is cheap (the buffer already exists; this just keeps a
+// reference to it) and far simpler than installing a second body parser
+// scoped to one route.
+app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 
 // Basic abuse protection on the public-facing loan application endpoint.
 const applyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, message: { error: 'Too many requests, please try again later.' } });

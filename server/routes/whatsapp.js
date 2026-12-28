@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const db = require('../lib/db');
 const { sendWhatsAppMessage } = require('../lib/whatsappSender');
 const { createApplication, signApplication, getPublicAppUrl } = require('../lib/applicationEngine');
@@ -80,13 +81,59 @@ router.get('/webhook', (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
+// Verifies Meta's X-Hub-Signature-256 header before anything in this
+// webhook is trusted. Without this, this POST endpoint's URL is the ONLY
+// thing standing between the internet and this entire WhatsApp
+// conversation engine: /api/whatsapp/webhook is public (has to be, for
+// Meta to reach it) and predictable, so anyone who finds it can POST a
+// forged payload claiming to be an inbound message from any phone number —
+// including someone else's. The whole reason OTP verification is skipped
+// on the WhatsApp channel (see server/lib/otp.js's header comment) is that
+// "this message arrived via WhatsApp" is treated as proof the sender
+// controls that number. That assumption is only true if this webhook
+// actually only accepts traffic from Meta — which, until this check
+// existed, it did not. Meta signs every webhook POST body with your app's
+// secret (App Dashboard → Settings → Basic → App Secret, NOT the page
+// access token) using HMAC-SHA256; this recomputes that signature over
+// the exact raw bytes received (see index.js's express.json `verify`
+// callback for why it has to be the raw bytes, not the re-serialized
+// JSON) and rejects anything that doesn't match.
+function verifyMetaSignature(req, res, next) {
+  const secret = process.env.WHATSAPP_APP_SECRET;
+  if (!secret) {
+    // No secret configured — most likely local/dev testing before a real
+    // Meta app exists. Loud and unmissable rather than a silent gap, since
+    // this is the one setting that, left unset in production, undoes the
+    // entire point of this function.
+    console.warn('[WhatsApp webhook] WHATSAPP_APP_SECRET is not set — skipping signature verification. This is NOT safe in production: set it before going live.');
+    return next();
+  }
+
+  const signatureHeader = req.get('x-hub-signature-256') || '';
+  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody || Buffer.alloc(0)).digest('hex');
+
+  const sigBuf = Buffer.from(signatureHeader);
+  const expectedBuf = Buffer.from(expected);
+  // timingSafeEqual throws on mismatched lengths rather than just
+  // returning false — a missing/malformed header must not crash the
+  // request, it must be rejected, so the length check comes first.
+  const valid = sigBuf.length === expectedBuf.length && crypto.timingSafeEqual(sigBuf, expectedBuf);
+
+  if (!valid) {
+    console.error('[WhatsApp webhook] Rejected: invalid or missing X-Hub-Signature-256 — this request did not come from Meta.');
+    return res.sendStatus(403);
+  }
+  return next();
+}
+
+// ---------------------------------------------------------------------------
 // POST /api/whatsapp/webhook — inbound messages land here.
 // This is a minimal, dependency-free conversational state machine that walks
 // a borrower through the same fields as the web widget, one WhatsApp message
 // at a time. Swap `sendWhatsAppMessage` for real Graph API calls once you
 // have WHATSAPP_ACCESS_TOKEN + WHATSAPP_PHONE_NUMBER_ID (see README).
 // ---------------------------------------------------------------------------
-router.post('/webhook', async (req, res) => {
+router.post('/webhook', verifyMetaSignature, async (req, res) => {
   // Acknowledge immediately — Meta requires a fast 200 regardless of
   // processing outcome, or it will retry and duplicate messages.
   res.sendStatus(200);
