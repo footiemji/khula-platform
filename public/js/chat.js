@@ -43,6 +43,22 @@
     return `R${num.toLocaleString('en-ZA')}`;
   }
 
+  // Mirrors server/lib/hardGates.js's isValidSAIdChecksum exactly — this
+  // copy only ever saves someone a round-trip for an obviously-mistyped ID
+  // number; the server re-checks it authoritatively at submission, so a
+  // mismatch here (or this function being out of date) can never let a bad
+  // ID number through, only fail to catch it a message earlier.
+  function isValidSAIdChecksum(idNumber) {
+    const digits = String(idNumber || '').replace(/\s/g, '');
+    if (!/^\d{13}$/.test(digits)) return false;
+    const nums = digits.split('').map(Number);
+    const oddSum = nums[0] + nums[2] + nums[4] + nums[6] + nums[8] + nums[10];
+    const evenConcat = String(nums[1]) + nums[3] + nums[5] + nums[7] + nums[9] + nums[11];
+    const doubledDigitSum = String(Number(evenConcat) * 2).split('').reduce((sum, d) => sum + Number(d), 0);
+    const checkDigit = (10 - ((oddSum + doubledDigitSum) % 10)) % 10;
+    return checkDigit === nums[12];
+  }
+
   async function getConfig() {
     if (cachedConfig) return cachedConfig;
     try {
@@ -338,15 +354,21 @@
         await botSay(`Thanks ${firstName(text)}. What's your 13-digit South African ID number? This stays private and is only used to verify your identity.`);
         break;
 
-      case 'ask_id':
-        if (!/^\d{13}$/.test(text.replace(/\s/g, ''))) {
+      case 'ask_id': {
+        const idCandidate = text.replace(/\s/g, '');
+        if (!/^\d{13}$/.test(idCandidate)) {
           await botSay("That doesn't look like a valid 13-digit ID number. Please check and try again.");
           return;
         }
-        state.data.idNumber = text.replace(/\s/g, '');
+        if (!isValidSAIdChecksum(idCandidate)) {
+          await botSay("That ID number doesn't look valid — please double-check the digits and try again.");
+          return;
+        }
+        state.data.idNumber = idCandidate;
         state.step = 'ask_phone';
         await botSay('And the WhatsApp/cell number we should use to send your decision and agreement?');
         break;
+      }
 
       case 'ask_phone': {
         state.data.phoneNumber = text;

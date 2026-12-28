@@ -10,7 +10,7 @@ const db = require('./db');
 const { assessAffordability } = require('./affordability');
 const { scoreApplication, decide } = require('./riskScore');
 const { checkVerificationToken } = require('./otp');
-const { checkHardGates } = require('./hardGates');
+const { checkHardGates, isValidSAIdChecksum } = require('./hardGates');
 
 // PUBLIC_APP_URL needs a proper http(s):// scheme to build links that
 // WhatsApp will actually render as tappable — a bare domain like
@@ -74,7 +74,7 @@ function messageForDecision(decisionType, record, baseUrl) {
       return `Thanks ${record.fullName.split(' ')[0]}. Your application (${record.reference}) needs a quick human review — we'll be in touch on WhatsApp within 1 business day.`;
     case 'declined':
       return record.affordability?.suggestedAmount
-        ? `Based on what you shared, R${record.requestedAmount} isn't affordable right now, but R${record.affordability.suggestedAmount} over the same term looks manageable. Reply to try that amount.`
+        ? `Based on what you shared, R${Number(record.requestedAmount).toLocaleString('en-ZA')} isn't affordable right now, but R${Number(record.affordability.suggestedAmount).toLocaleString('en-ZA')} over the same term looks manageable. Reply to try that amount.`
         : `Based on what you shared, we can't offer a loan right now. Reference ${record.reference}.`;
     default:
       return `Your application (${record.reference}) has been received.`;
@@ -172,6 +172,9 @@ async function createApplication(input, options = {}) {
   const idClean = String(idNumber).replace(/\s/g, '');
   if (!/^\d{13}$/.test(idClean)) {
     return { ok: false, status: 400, error: 'ID number must be 13 digits.' };
+  }
+  if (!isValidSAIdChecksum(idClean)) {
+    return { ok: false, status: 400, error: 'That ID number doesn\'t look valid — please check the digits and try again.' };
   }
 
   const accountClean = String(accountNumber).replace(/\s/g, '');

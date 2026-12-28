@@ -2,7 +2,7 @@ const express = require('express');
 const db = require('../lib/db');
 const { sendWhatsAppMessage } = require('../lib/whatsappSender');
 const { createApplication, signApplication, getPublicAppUrl } = require('../lib/applicationEngine');
-const { findExistingApplication } = require('../lib/hardGates');
+const { isValidSAIdChecksum, findExistingApplication } = require('../lib/hardGates');
 const { matchBankName } = require('../lib/bankCodes');
 const { sendWhatsAppList, sendWhatsAppButtons, sendWhatsAppCtaUrl, sendWhatsAppDocument } = require('../lib/whatsappSender');
 
@@ -316,10 +316,18 @@ async function advanceConversation(session, text) {
       return `Thanks ${text.split(' ')[0]}. What's your 13-digit South African ID number? (This stays private and is only used to verify your identity.)`;
 
     case 'ask_id': {
-      if (!/^\d{13}$/.test(text.replace(/\s/g, ''))) {
+      const idCandidate = text.replace(/\s/g, '');
+      if (!/^\d{13}$/.test(idCandidate)) {
         return "That doesn't look like a valid 13-digit ID number. Please try again.";
       }
-      session.data.idNumber = text.replace(/\s/g, '');
+      // Catches a mistyped or fabricated ID right here, on the same message
+      // — same reasoning as the duplicate-application check just below:
+      // this is also re-checked authoritatively in applicationEngine.js at
+      // final submission, so this is a UX improvement, not the real gate.
+      if (!isValidSAIdChecksum(idCandidate)) {
+        return "That ID number doesn't look valid — please double-check the digits and try again.";
+      }
+      session.data.idNumber = idCandidate;
 
       // Check for a duplicate/pending application HERE — right after ID
       // is captured, with phone already known from the conversation

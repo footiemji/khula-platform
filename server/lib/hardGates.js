@@ -36,6 +36,29 @@ function ageFromSAIdNumber(idNumber) {
   return age;
 }
 
+// South African ID numbers carry a real check digit (a Luhn-style
+// checksum over all 13 digits), not just a fixed length — until now this
+// codebase only checked "is it 13 digits", which lets through any random
+// 13-digit string a fraudster (or a typo) types in. This is the same
+// algorithm used by SA banks and the DHA: sum the digits in odd positions
+// (1st, 3rd, ... 11th), take the digits in even positions as one 6-digit
+// number, double it and sum ITS digits, add the two sums together, and the
+// check digit is whatever makes that total a multiple of 10. Catching a
+// malformed ID here, before affordability/risk scoring even runs, is free
+// (pure arithmetic, no external call) and closes an easy gap: someone
+// fabricating an identity no longer gets past the first field just by
+// typing 13 digits that happen to be the right length.
+function isValidSAIdChecksum(idNumber) {
+  const digits = String(idNumber || '').replace(/\s/g, '');
+  if (!/^\d{13}$/.test(digits)) return false;
+  const nums = digits.split('').map(Number);
+  const oddSum = nums[0] + nums[2] + nums[4] + nums[6] + nums[8] + nums[10];
+  const evenConcat = String(nums[1]) + nums[3] + nums[5] + nums[7] + nums[9] + nums[11];
+  const doubledDigitSum = String(Number(evenConcat) * 2).split('').reduce((sum, d) => sum + Number(d), 0);
+  const checkDigit = (10 - ((oddSum + doubledDigitSum) % 10)) % 10;
+  return checkDigit === nums[12];
+}
+
 const NON_TERMINAL_STATUSES = ['pending_kyc', 'manual_review', 'awaiting_signature', 'active'];
 
 // Standalone so it can be checked EARLY in a conversation (right after ID
@@ -106,4 +129,4 @@ async function checkHardGates(input) {
   return { blocked: reasons.length > 0, reasons, age };
 }
 
-module.exports = { checkHardGates, ageFromSAIdNumber, findExistingApplication };
+module.exports = { checkHardGates, ageFromSAIdNumber, findExistingApplication, isValidSAIdChecksum };
