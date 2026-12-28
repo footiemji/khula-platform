@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Khula Margin &amp; Scenario Calculator</title>
+<meta name="claude:search" content="Interactive calculator for Khula Financial Services loan unit economics. Lets you set loan amount (R200–R5,000), term, default rate and monthly volume across three borrower tiers (New, Proven Repeat, Premium Repeat) to see per-loan margin, expected bad-debt loss and blended monthly profit. Looks like a clean green-and-gold fintech dashboard with sliders and a summary table. Also called the margin calculator or scenario planner.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --forest:#2C5F2D; --forest-deep:#16321A; --gold:#C89B2A; --gold-light:#E4C871;
+    --cream:#F7F4EC; --sage:#E7EEE3; --ink:#1F2A20; --muted:#5B6B5C;
+    --bad:#B3432B; --good:#2C5F2D; --card:#FFFFFF; --border:#DCE3D8;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--cream);color:var(--ink);font-family:'Inter',sans-serif;}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+  .hero{background:linear-gradient(135deg,var(--forest-deep),var(--forest));color:var(--cream);padding:28px 24px 24px;}
+  .hero h1{font-family:'Fraunces',serif;font-weight:600;font-size:1.6rem;margin:0 0 4px;}
+  .hero p{margin:0;color:var(--gold-light);font-size:0.92rem;max-width:640px;line-height:1.4;}
+  .wrap{max-width:980px;margin:0 auto;padding:0 20px 60px;}
+</style>
+<div class="hero"><div class="wrap" style="padding:0;">
+  <h1>Khula Margin &amp; Scenario Calculator</h1>
+  <p>Model per-loan economics and blended monthly profit under the real NCA short-term-credit fee caps, across three borrower tiers from R200 to R5,000.</p>
+</div></div>
+
+<div class="wrap">
+
+<style>
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px;}
+  @media (max-width:720px){.grid{grid-template-columns:1fr;}}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px 20px;}
+  .card h2{font-family:'Fraunces',serif;font-size:1.02rem;margin:0 0 12px;color:var(--forest-deep);}
+  .row{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;}
+  .row label{font-size:0.86rem;color:var(--muted);flex:1;}
+  .row .val{font-family:'IBM Plex Mono',monospace;font-weight:500;font-size:0.86rem;color:var(--ink);min-width:70px;text-align:right;}
+  input[type=range]{flex:2;accent-color:var(--forest);}
+  select{font-family:'Inter';font-size:0.86rem;padding:4px 8px;border-radius:8px;border:1px solid var(--border);background:var(--sage);}
+  .tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:4px;}
+  .tier{background:var(--sage);border-radius:10px;padding:10px 12px;border:1px solid var(--border);}
+  .tier h3{margin:0 0 6px;font-size:0.82rem;color:var(--forest-deep);}
+  .tier .row{margin-bottom:6px;}
+  .tier .row label{font-size:0.74rem;}
+</style>
+
+<div class="card" style="margin-top:20px;">
+  <h2>Portfolio mix — three borrower tiers</h2>
+  <p style="font-size:0.8rem;color:var(--muted);margin:-6px 0 10px;">This is the "R200 to R5,000 once we have good payers" ladder: wider loans only unlock as repayment history proves out.</p>
+  <div class="tiers" id="tiers"></div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>Volume &amp; risk</h2>
+    <div class="row"><label for="volume">Loans funded / month</label><input type="range" id="volume" min="50" max="5000" step="10" value="500"><span class="val" id="volume_v"></span></div>
+    <div class="row"><label for="term">Term (months)</label><input type="range" id="term" min="1" max="6" step="1" value="1"><span class="val" id="term_v"></span></div>
+    <div class="row"><label for="repeatShare">Share of loans to repeat borrowers</label><input type="range" id="repeatShare" min="0" max="100" step="5" value="50"><span class="val" id="repeatShare_v"></span></div>
+  </div>
+  <div class="card">
+    <h2>Cost assumptions (per loan)</h2>
+    <div class="row"><label for="bureauCost">Bureau / affordability check (first-time only)</label><input type="range" id="bureauCost" min="0" max="60" step="5" value="30"><span class="val" id="bureauCost_v"></span></div>
+    <div class="row"><label for="debicheckCost">DebiCheck mandate + collection</label><input type="range" id="debicheckCost" min="0" max="40" step="2" value="18"><span class="val" id="debicheckCost_v"></span></div>
+    <div class="row"><label for="whatsappCost">WhatsApp messaging</label><input type="range" id="whatsappCost" min="0" max="10" step="1" value="3"><span class="val" id="whatsappCost_v"></span></div>
+  </div>
+</div>
+
+<style>
+  .summary{margin-top:16px;}
+  table{width:100%;border-collapse:collapse;font-size:0.84rem;}
+  th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--border);}
+  th:first-child,td:first-child{text-align:left;}
+  thead th{color:var(--muted);font-weight:600;font-size:0.76rem;text-transform:uppercase;letter-spacing:0.02em;}
+  tr.total td{font-weight:700;border-top:2px solid var(--forest);border-bottom:none;padding-top:10px;}
+  .pos{color:var(--good);} .neg{color:var(--bad);}
+  .bignum{font-family:'IBM Plex Mono',monospace;}
+  .headline{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0;}
+  @media (max-width:720px){.headline{grid-template-columns:1fr;}}
+  .stat{background:var(--forest-deep);color:var(--cream);border-radius:12px;padding:14px 16px;}
+  .stat .label{font-size:0.72rem;color:var(--gold-light);text-transform:uppercase;letter-spacing:0.03em;}
+  .stat .num{font-family:'IBM Plex Mono',monospace;font-size:1.35rem;margin-top:4px;}
+  .note{font-size:0.78rem;color:var(--muted);line-height:1.5;margin-top:10px;}
+</style>
+
+<div class="card summary">
+  <h2>Blended monthly portfolio result</h2>
+  <div class="headline">
+    <div class="stat"><div class="label">Gross revenue</div><div class="num" id="out_revenue"></div></div>
+    <div class="stat"><div class="label">Expected bad-debt loss</div><div class="num" id="out_loss"></div></div>
+    <div class="stat"><div class="label">Net monthly profit</div><div class="num" id="out_profit"></div></div>
+  </div>
+  <table>
+    <thead><tr><th>Tier</th><th>Avg ticket</th><th>Loans/mo</th><th>Revenue</th><th>Op. costs</th><th>Expected loss</th><th>Net</th></tr></thead>
+    <tbody id="tier_rows"></tbody>
+    <tfoot><tr class="total" id="total_row"></tr></tfoot>
+  </table>
+  <p class="note">Interest is 5%/month flat on principal; initiation fee is R165 + 10% of the amount over R1,000 (capped R1,207.50); service fee is a flat R69/month — all three are NCA statutory maximums for short-term credit, not adjustable. Credit-life insurance (R4.50 per R1,000 of declining balance/month) is modelled as pass-through revenue, excluded from profit, since it isn't yet tied to a real underwriting partner. Bureau cost is charged once per <em>first-time</em> applicant only; repeat borrowers skip it. "Expected loss" = tier default rate × average ticket × loans funded — a defaulted loan is modelled as a full loss of principal, which is conservative (ignores any partial recovery).</p>
+</div>
+
+<div class="card" style="margin-top:16px;">
+  <h2>Capital needed to run this book</h2>
+  <div class="row"><label>Outstanding book size (principal tied up at any time)</label><span class="val bignum" id="out_capital"></span></div>
+  <p class="note">Because terms are short, this capital recycles roughly every <span id="term_v2"></span> — a monthly loan book turns over far faster than a multi-year unsecured loan book, so growth needs much less capital per rand lent than it would for longer-term credit. This is still principal at risk, not profit — it must come from retained earnings, owner capital, or a funding facility, separate from the margin above.</p>
+</div>
+
+<style>
+  .bars{display:flex;align-items:flex-end;gap:3px;height:140px;margin:16px 0 6px;border-bottom:1px solid var(--border);}
+  .bars .bar{flex:1;background:linear-gradient(180deg,var(--gold-light),var(--forest));border-radius:3px 3px 0 0;min-width:2px;position:relative;}
+  .bars .bar:hover{opacity:0.85;}
+  .axis-labels{display:flex;justify-content:space-between;font-size:0.7rem;color:var(--muted);margin-bottom:12px;}
+</style>
+
+<div class="card" style="margin-top:16px;">
+  <h2>Compound growth plan — reinvest profit back into lending capital</h2>
+  <p style="font-size:0.8rem;color:var(--muted);margin:-6px 0 10px;">Always reinvesting turns the monthly margin above into a growth curve. Reserve and tier-mix assumptions above carry through automatically.</p>
+  <div class="row"><label for="startCapital">Starting capital</label><input type="range" id="startCapital" min="10000" max="1000000" step="5000" value="50000"><span class="val" id="startCapital_v"></span></div>
+  <div class="row"><label for="reservePct">Loss reserve held back each cycle</label><input type="range" id="reservePct" min="0" max="40" step="1" value="15"><span class="val" id="reservePct_v"></span></div>
+  <div class="row"><label for="reinvestPct">Share of net profit reinvested</label><input type="range" id="reinvestPct" min="0" max="100" step="5" value="100"><span class="val" id="reinvestPct_v"></span></div>
+  <div class="row"><label for="cycles">Cycles to project</label><input type="range" id="cycles" min="3" max="36" step="1" value="12"><span class="val" id="cycles_v"></span></div>
+
+  <div class="bars" id="compoundChart"></div>
+  <div class="axis-labels"><span>Cycle 1</span><span id="cycle_last_label"></span></div>
+
+  <div class="headline">
+    <div class="stat"><div class="label">Ending capital</div><div class="num" id="out_endCapital"></div></div>
+    <div class="stat"><div class="label">Total profit taken out</div><div class="num" id="out_distributed"></div></div>
+    <div class="stat"><div class="label">Capital growth</div><div class="num" id="out_growthMultiple"></div></div>
+  </div>
+
+  <table>
+    <thead><tr><th>Cycle</th><th>Start capital</th><th>Loans funded</th><th>Net profit</th><th>Reinvested</th><th>End capital</th></tr></thead>
+    <tbody id="compound_rows"></tbody>
+  </table>
+  <p class="note">Each cycle is one loan term long (set by "Term" above) — capital recycles at that pace. Every cycle, the reserve % comes off the top before anything is lent; the rest is deployed across the tier mix exactly as configured above. Whatever share of that cycle's net profit you choose to reinvest is added back to lending capital for the next cycle — the rest is a distribution (profit taken out, not compounded). This assumes defaults land exactly at your assumed rate every cycle and loans collect on schedule; real months will be lumpier than a straight-line projection, especially before you have real repayment data to replace these assumptions.</p>
+</div>
+
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const fmtR=n=>'R'+Math.round(n).toLocaleString('en-ZA');
+
+const tierDefs=[
+  {key:'t1',name:'New / Testing',min:200,max:1000,defAmt:750,defDefault:15,repeatOnly:false},
+  {key:'t2',name:'Proven Repeat',min:1000,max:2500,defAmt:1800,defDefault:8,repeatOnly:true},
+  {key:'t3',name:'Premium Repeat',min:2500,max:5000,defAmt:3500,defDefault:5,repeatOnly:true},
+];
+
+// Build tier controls
+const tiersEl=$('tiers');
+tierDefs.forEach((t,i)=>{
+  const defShare=i===0?60:(i===1?30:10);
+  const div=document.createElement('div');
+  div.className='tier';
+  div.innerHTML=`
+    <h3>${t.name} (R${t.min}–R${t.max.toLocaleString()})</h3>
+    <div class="row"><label>Avg loan amount</label><input type="range" id="${t.key}_amt" min="${t.min}" max="${t.max}" step="50" value="${t.defAmt}"><span class="val" id="${t.key}_amt_v"></span></div>
+    <div class="row"><label>Share of monthly volume</label><input type="range" id="${t.key}_share" min="0" max="100" step="5" value="${defShare}"><span class="val" id="${t.key}_share_v"></span></div>
+    <div class="row"><label>Assumed default rate</label><input type="range" id="${t.key}_def" min="0" max="40" step="1" value="${t.defDefault}"><span class="val" id="${t.key}_def_v"></span></div>
+  `;
+  tiersEl.appendChild(div);
+});
+
+function insuranceAndSchedule(principal, term){
+  // Equal-principal amortisation; insurance charged monthly on the balance outstanding during that month.
+  let balance=principal;
+  const perMonthPrincipal=principal/term;
+  let totalInsurance=0;
+  for(let m=0;m<term;m++){
+    totalInsurance += 4.5*(balance/1000);
+    balance -= perMonthPrincipal;
+  }
+  return totalInsurance;
+}
+
+function loanEconomics(principal, term, isRepeat, bureauCost, debicheckCost, whatsappCost){
+  const interest = principal*0.05*term;
+  const initiationFee = Math.min(165 + 0.10*Math.max(0,principal-1000), 1207.50);
+  const serviceFee = 69*term;
+  const insurance = insuranceAndSchedule(principal, term);
+  const revenue = interest + initiationFee + serviceFee; // excl. insurance (pass-through)
+  const opCost = (isRepeat?0:bureauCost) + debicheckCost + whatsappCost;
+  return {revenue, opCost, insurance, totalRepayable: principal+interest+initiationFee+serviceFee+insurance};
+}
+
+function getTierVals(){
+  let shareTotal=0;
+  const tierVals=tierDefs.map(t=>{
+    const amt=+$(t.key+'_amt').value;
+    const share=+$(t.key+'_share').value;
+    const def=+$(t.key+'_def').value;
+    $(t.key+'_amt_v').textContent=fmtR(amt);
+    $(t.key+'_share_v').textContent=share+'%';
+    $(t.key+'_def_v').textContent=def+'%';
+    shareTotal+=share;
+    return {...t, amt, share, def};
+  });
+  return {tierVals, shareTotal};
+}
+
+function cycleEconomics(tierVals, shareTotal, deployable, term, repeatShare, bureauCost, debicheckCost, whatsappCost){
+  let weightedTicket=0;
+  tierVals.forEach(t=>{ weightedTicket += (t.share/shareTotal||0)*t.amt; });
+  const totalLoans = weightedTicket>0 ? deployable/weightedTicket : 0;
+  let revenue=0, opCost=0, loss=0;
+  tierVals.forEach(t=>{
+    const loans = totalLoans*(t.share/shareTotal||0);
+    const econ = loanEconomics(t.amt, term, t.repeatOnly, bureauCost, debicheckCost, whatsappCost);
+    const bureauForTier = t.repeatOnly ? 0 : bureauCost*(1-repeatShare/100);
+    const effectiveOpCostPerLoan = t.repeatOnly ? (debicheckCost+whatsappCost) : (bureauForTier+debicheckCost+whatsappCost);
+    revenue += econ.revenue*loans;
+    opCost += effectiveOpCostPerLoan*loans;
+    loss += (t.def/100)*t.amt*loans;
+  });
+  return {totalLoans, revenue, opCost, loss, netProfit: revenue-opCost-loss};
+}
+
+function renderCompound(tierVals, shareTotal, term, repeatShare, bureauCost, debicheckCost, whatsappCost){
+  const startCapital=+$('startCapital').value;
+  const reservePct=+$('reservePct').value;
+  const reinvestPct=+$('reinvestPct').value;
+  const cyclesN=+$('cycles').value;
+
+  $('startCapital_v').textContent=fmtR(startCapital);
+  $('reservePct_v').textContent=reservePct+'%';
+  $('reinvestPct_v').textContent=reinvestPct+'%';
+  $('cycles_v').textContent=cyclesN;
+  $('cycle_last_label').textContent='Cycle '+cyclesN;
+
+  let capital=startCapital;
+  let totalDistributed=0;
+  const rows=[];
+  for(let c=1;c<=cyclesN;c++){
+    const reserve=capital*reservePct/100;
+    const deployable=capital-reserve;
+    const r=cycleEconomics(tierVals, shareTotal, deployable, term, repeatShare, bureauCost, debicheckCost, whatsappCost);
+    const reinvested=r.netProfit*(reinvestPct/100);
+    const distributed=r.netProfit-reinvested;
+    totalDistributed+=distributed;
+    rows.push({cycle:c, start:capital, loans:r.totalLoans, netProfit:r.netProfit, reinvested, end:capital+reinvested});
+    capital=capital+reinvested;
+  }
+
+  const maxCap=Math.max(...rows.map(r=>r.end), startCapital);
+  const chartEl=$('compoundChart');
+  chartEl.innerHTML='';
+  rows.forEach(r=>{
+    const bar=document.createElement('div');
+    bar.className='bar';
+    bar.style.height=Math.max(2, (r.end/maxCap*140))+'px';
+    bar.title='Cycle '+r.cycle+': '+fmtR(r.end);
+    chartEl.appendChild(bar);
+  });
+
+  const rowsEl=$('compound_rows');
+  rowsEl.innerHTML='';
+  rows.forEach(r=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${r.cycle}</td><td>${fmtR(r.start)}</td><td>${Math.round(r.loans).toLocaleString()}</td>
+      <td class="${r.netProfit>=0?'pos':'neg'}">${fmtR(r.netProfit)}</td><td>${fmtR(r.reinvested)}</td><td>${fmtR(r.end)}</td>`;
+    rowsEl.appendChild(tr);
+  });
+
+  const endCapital=rows.length?rows[rows.length-1].end:startCapital;
+  $('out_endCapital').textContent=fmtR(endCapital);
+  $('out_distributed').textContent=fmtR(totalDistributed);
+  $('out_growthMultiple').textContent=(endCapital/startCapital).toFixed(1)+'x';
+}
+
+function render(){
+  const volume=+$('volume').value;
+  const term=+$('term').value;
+  const repeatShare=+$('repeatShare').value;
+  const bureauCost=+$('bureauCost').value;
+  const debicheckCost=+$('debicheckCost').value;
+  const whatsappCost=+$('whatsappCost').value;
+
+  $('volume_v').textContent=volume.toLocaleString();
+  $('term_v').textContent=term+(term===1?' month':' months');
+  $('term_v2').textContent=term+(term===1?' month':' months');
+  $('repeatShare_v').textContent=repeatShare+'%';
+  $('bureauCost_v').textContent=fmtR(bureauCost);
+  $('debicheckCost_v').textContent=fmtR(debicheckCost);
+  $('whatsappCost_v').textContent=fmtR(whatsappCost);
+
+  const {tierVals, shareTotal}=getTierVals();
+
+  const rowsEl=$('tier_rows');
+  rowsEl.innerHTML='';
+  let totRevenue=0, totOpCost=0, totLoss=0, totCapital=0, totLoans=0;
+
+  tierVals.forEach(t=>{
+    const loans = volume * (t.share/shareTotal || 0);
+    totLoans += loans;
+    const isRepeat = t.repeatOnly ? true : (repeatShare/100); // New tier: blended; repeat tiers: always repeat
+    const bureauForTier = t.repeatOnly ? 0 : bureauCost*(1-repeatShare/100);
+    const econ = loanEconomics(t.amt, term, t.repeatOnly, bureauCost, debicheckCost, whatsappCost);
+    // For the New tier, blend bureau cost by repeat share (some "new" tier loans are still repeat testers at low ticket)
+    const effectiveOpCostPerLoan = t.repeatOnly ? (debicheckCost+whatsappCost) : (bureauForTier + debicheckCost + whatsappCost);
+    const revenue = econ.revenue * loans;
+    const opCost = effectiveOpCostPerLoan * loans;
+    const loss = (t.def/100) * t.amt * loans;
+    const capital = t.amt * loans; // principal outstanding this cohort, per term cycle
+    totRevenue+=revenue; totOpCost+=opCost; totLoss+=loss; totCapital+=capital;
+
+    const net = revenue - opCost - loss;
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${t.name}</td><td>${fmtR(t.amt)}</td><td>${Math.round(loans).toLocaleString()}</td>
+      <td>${fmtR(revenue)}</td><td>${fmtR(opCost)}</td><td class="neg">-${fmtR(loss)}</td>
+      <td class="${net>=0?'pos':'neg'}">${fmtR(net)}</td>`;
+    rowsEl.appendChild(tr);
+  });
+
+  const totalNet = totRevenue-totOpCost-totLoss;
+  $('total_row').innerHTML=`<td>Blended total</td><td>—</td><td>${Math.round(totLoans).toLocaleString()}</td>
+    <td>${fmtR(totRevenue)}</td><td>${fmtR(totOpCost)}</td><td class="neg">-${fmtR(totLoss)}</td>
+    <td class="${totalNet>=0?'pos':'neg'}">${fmtR(totalNet)}</td>`;
+
+  $('out_revenue').textContent=fmtR(totRevenue);
+  $('out_loss').textContent='-'+fmtR(totLoss);
+  $('out_profit').textContent=fmtR(totalNet);
+  $('out_capital').textContent=fmtR(totCapital);
+
+  renderCompound(tierVals, shareTotal, term, repeatShare, bureauCost, debicheckCost, whatsappCost);
+}
+
+document.querySelectorAll('input[type=range]').forEach(el=>el.addEventListener('input',render));
+render();
+
+// restore-on-republish (claude.hot) — safe for pure range inputs, no secrets
+const h=self.claude?.hot,$$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={};
+const L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{was[e.id]=v(e)}));
+let n=0;
+for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);
+addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$$(i)).map(i=>[i,was[i],v($$(i))]),n:n+1}))},true);
+h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))});render();});
+</script>
+</body>
+</html>

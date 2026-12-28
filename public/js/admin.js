@@ -222,22 +222,24 @@
   // ---------------- Tabs ----------------
   const tabApplications = document.getElementById('tabApplications');
   const tabAgents = document.getElementById('tabAgents');
+  const tabMargins = document.getElementById('tabMargins');
   const applicationsPanel = document.getElementById('applicationsPanel');
   const agentsPanel = document.getElementById('agentsPanel');
+  const marginsPanel = document.getElementById('marginsPanel');
 
-  tabApplications.addEventListener('click', () => {
-    tabApplications.classList.add('active');
-    tabAgents.classList.remove('active');
-    applicationsPanel.style.display = 'block';
-    agentsPanel.style.display = 'none';
-  });
+  function setActiveTab(tab) {
+    [tabApplications, tabAgents, tabMargins].forEach(b => b.classList.remove('active'));
+    [applicationsPanel, agentsPanel, marginsPanel].forEach(p => { p.style.display = 'none'; });
+    tab.btn.classList.add('active');
+    tab.panel.style.display = 'block';
+  }
+
+  tabApplications.addEventListener('click', () => setActiveTab({ btn: tabApplications, panel: applicationsPanel }));
   tabAgents.addEventListener('click', () => {
-    tabAgents.classList.add('active');
-    tabApplications.classList.remove('active');
-    agentsPanel.style.display = 'block';
-    applicationsPanel.style.display = 'none';
+    setActiveTab({ btn: tabAgents, panel: agentsPanel });
     loadAgents();
   });
+  tabMargins.addEventListener('click', () => setActiveTab({ btn: tabMargins, panel: marginsPanel }));
 
   // ---------------- Agent management ----------------
   document.getElementById('showAddAgentBtn').addEventListener('click', () => {
